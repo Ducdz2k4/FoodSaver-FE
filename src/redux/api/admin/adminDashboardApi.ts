@@ -43,6 +43,21 @@ export interface ESGReportsResponse {
   };
 }
 
+export interface SystemSettingsDTO {
+  appName: string;
+  adminEmail: string;
+  supportHotline: string;
+  platformFeePercentage: number;
+  minPayoutAmount: number;
+  maintenanceMode: boolean;
+  updatedAt?: string;
+}
+
+export interface SystemSettingsResponse {
+  success: boolean;
+  data: SystemSettingsDTO;
+}
+
 export const adminDashboardApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getAdminDashboardMetrics: builder.query<DashboardMetricsResponse["data"], void>({
@@ -62,10 +77,31 @@ export const adminDashboardApi = baseApi.injectEndpoints({
       transformResponse: (res: ESGReportsResponse) => res.data,
       providesTags: ["Admin", "Order"],
     }),
+
+    getAdminSettings: builder.query<SystemSettingsDTO, void>({
+      query: () => ({
+        url: "/api/v1/admin/settings",
+        method: "GET",
+      }),
+      transformResponse: (res: SystemSettingsResponse) => res.data,
+      providesTags: ["Admin"],
+    }),
+
+    updateAdminSettings: builder.mutation<SystemSettingsDTO, Partial<SystemSettingsDTO>>({
+      query: (body) => ({
+        url: "/api/v1/admin/settings",
+        method: "PUT",
+        body,
+      }),
+      transformResponse: (res: SystemSettingsResponse) => res.data,
+      invalidatesTags: ["Admin"],
+    }),
   }),
 });
 
 export const {
   useGetAdminDashboardMetricsQuery,
   useGetAdminESGReportsQuery,
+  useGetAdminSettingsQuery,
+  useUpdateAdminSettingsMutation,
 } = adminDashboardApi;

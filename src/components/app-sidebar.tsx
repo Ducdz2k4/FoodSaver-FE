@@ -50,6 +50,11 @@ const data = {
       icon: <CreditCard />,
     },
     {
+      title: "Đối soát xGate BIDV",
+      url: "/admin/transactions",
+      icon: <Landmark />,
+    },
+    {
       title: "Kiểm duyệt món ăn",
       url: "/admin/listings",
       icon: <UtensilsCrossed />,

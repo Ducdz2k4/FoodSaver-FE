@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { AdminPageHeader, AdminStatCard } from "@/components/admin";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/admin/ui/card";
 import {
@@ -18,6 +18,41 @@ import { toast } from "sonner";
 
 export default function AdminReportsPage() {
   const { data: esgData, isLoading, isFetching } = useGetAdminESGReportsQuery();
+  const [isExporting, setIsExporting] = useState(false);
+
+  const handleExportCsv = async () => {
+    try {
+      setIsExporting(true);
+      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
+      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+
+      const res = await fetch(`${apiBase}/api/v1/admin/reports/export`, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+      });
+
+      if (!res.ok) {
+        throw new Error("Không thể kết xuất báo cáo");
+      }
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `foodsaver-esg-report-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+
+      toast.success("Đã tải xuống file báo cáo CSV thành công!");
+    } catch (err: any) {
+      toast.error(err?.message || "Lỗi khi tải file báo cáo");
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const summary = esgData?.summary;
   const monthlyData = esgData?.monthlyBreakdown || [];
@@ -32,10 +67,11 @@ export default function AdminReportsPage() {
           variant="outline"
           size="sm"
           className="gap-1.5 text-xs h-9 cursor-pointer"
-          onClick={() => toast.info("Đang kết xuất báo cáo ESG định dạng CSV/PDF...")}
+          disabled={isExporting}
+          onClick={handleExportCsv}
         >
-          {isFetching ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-          <span>Xuất báo cáo</span>
+          {isExporting ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+          <span>{isExporting ? "Đang xuất CSV..." : "Xuất báo cáo"}</span>
         </Button>
       </AdminPageHeader>
 
