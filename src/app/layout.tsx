@@ -9,37 +9,47 @@ import { GoogleAuthProvider } from "@/components/common/GoogleAuthProvider";
 const poppins = localFont({
   src: [
     {
-      path: "./fonts/poppins/Poppins-Light.ttf",
+      path: "./fonts/poppins/Poppins-Light.woff2",
       weight: "300",
       style: "normal",
     },
     {
-      path: "./fonts/poppins/Poppins-Regular.ttf",
+      path: "./fonts/poppins/Poppins-Regular.woff2",
       weight: "400",
       style: "normal",
     },
     {
-      path: "./fonts/poppins/Poppins-Medium.ttf",
+      path: "./fonts/poppins/Poppins-Italic.woff2",
+      weight: "400",
+      style: "italic",
+    },
+    {
+      path: "./fonts/poppins/Poppins-Medium.woff2",
       weight: "500",
       style: "normal",
     },
     {
-      path: "./fonts/poppins/Poppins-SemiBold.ttf",
+      path: "./fonts/poppins/Poppins-SemiBold.woff2",
       weight: "600",
       style: "normal",
     },
     {
-      path: "./fonts/poppins/Poppins-Bold.ttf",
+      path: "./fonts/poppins/Poppins-SemiBoldItalic.woff2",
+      weight: "600",
+      style: "italic",
+    },
+    {
+      path: "./fonts/poppins/Poppins-Bold.woff2",
       weight: "700",
       style: "normal",
     },
     {
-      path: "./fonts/poppins/Poppins-ExtraBold.ttf",
+      path: "./fonts/poppins/Poppins-ExtraBold.woff2",
       weight: "800",
       style: "normal",
     },
     {
-      path: "./fonts/poppins/Poppins-Black.ttf",
+      path: "./fonts/poppins/Poppins-Black.woff2",
       weight: "900",
       style: "normal",
     },
