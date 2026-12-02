@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import Image from "next/image";
+import { ManagementThumbnail } from "@/components/common/ManagementThumbnail";
 import { AdminPageHeader, AdminEmptyState, AdminStatCard } from "@/components/admin";
 import { Card, CardContent } from "@/components/admin/ui/card";
 import {
@@ -31,7 +31,11 @@ import {
   DialogFooter,
 } from "@/components/admin/ui/dialog";
 import { ListingDTO, ListingStatus, FoodCategory } from "@/types/contract";
-import { useGetAdminListingsQuery, useToggleListingStatusMutation } from "@/redux/api/listingApi";
+import {
+  useGetAdminListingsQuery,
+  useAdminTakedownListingMutation,
+  useAdminRestoreListingMutation,
+} from "@/redux/api/listingApi";
 import { toast } from "sonner";
 import {
   UtensilsCrossed,
@@ -61,112 +65,151 @@ const STATUS_LABELS: Record<ListingStatus, string> = {
   EXPIRING_SOON: "Sắp hết hạn",
   SOLD_OUT: "Đã bán hết",
   EXPIRED: "Đã hết hạn",
-  UNAVAILABLE: "Đã gỡ bài",
+  UNAVAILABLE: "Tạm ngừng",
 };
 
 export default function AdminListingsPage() {
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<ListingStatus | "ALL">("ALL");
   const [selectedCategory, setSelectedCategory] = useState<FoodCategory | "ALL">("ALL");
+  const [selectedBlockReason, setSelectedBlockReason] = useState<string>("ALL");
+  const [page, setPage] = useState(1);
 
   // Dialog States
   const [detailItem, setDetailItem] = useState<ListingDTO | null>(null);
   const [takedownTarget, setTakedownTarget] = useState<ListingDTO | null>(null);
-  const [takedownReason, setTakedownReason] = useState("VIOLATION_SAFETY");
+  const [takedownReasonCode, setTakedownReasonCode] = useState("VIOLATION_SAFETY");
+  const [takedownPublicReason, setTakedownPublicReason] = useState("");
+  const [takedownInternalNote, setTakedownInternalNote] = useState("");
 
-  const { data: realListings, isLoading, isFetching, refetch } = useGetAdminListingsQuery({
+  const [restoreResultInfo, setRestoreResultInfo] = useState<{
+    listingTitle: string;
+    remainingBlockers: Array<{ code: string; label: string }>;
+    openOrdersCount: number;
+  } | null>(null);
+
+  const { data, isLoading, isFetching, isError, refetch } = useGetAdminListingsQuery({
     search: search.trim() || undefined,
     status: selectedStatus !== "ALL" ? selectedStatus : undefined,
+    category: selectedCategory !== "ALL" ? selectedCategory : undefined,
+    blockReason: selectedBlockReason !== "ALL" ? selectedBlockReason : undefined,
+    page,
+    limit: 20,
   });
 
-  const [toggleStatusMutation, { isLoading: isToggling }] = useToggleListingStatusMutation();
+  const [adminTakedown, { isLoading: isTakingDown }] = useAdminTakedownListingMutation();
+  const [adminRestore, { isLoading: isRestoring }] = useAdminRestoreListingMutation();
 
-  const listings = realListings || [];
-
-  // Filter by category in memory
-  const filteredListings = listings.filter((item) => {
-    if (selectedCategory !== "ALL" && item.category !== selectedCategory) return false;
-    return true;
-  });
-
-  // Calculate quick stats
-  const totalCount = listings.length;
-  const availableCount = listings.filter((i) => i.status === "AVAILABLE").length;
-  const expiringCount = listings.filter((i) => i.status === "EXPIRING_SOON").length;
-  const unavailableCount = listings.filter((i) => i.status === "UNAVAILABLE").length;
+  const listings = data?.listings || [];
+  const meta = data?.meta || { total: 0, page: 1, limit: 20, totalPages: 1 };
+  const stats = meta.stats || { total: 0, available: 0, expiringSoon: 0, blocked: 0 };
 
   const handleConfirmTakedown = async () => {
     if (!takedownTarget) return;
+    if (!takedownPublicReason.trim()) {
+      toast.error("Vui lòng nhập lý do công khai gửi đối tác.");
+      return;
+    }
 
     try {
-      await toggleStatusMutation({ id: takedownTarget.id, status: "UNAVAILABLE" }).unwrap();
-      toast.success(`Đã gỡ bài món "${takedownTarget.title}" khỏi sàn giao dịch.`);
+      await adminTakedown({
+        id: takedownTarget.id,
+        reasonCode: takedownReasonCode,
+        publicReason: takedownPublicReason.trim(),
+        internalNote: takedownInternalNote.trim() || undefined,
+        expectedVersion: takedownTarget.version,
+      }).unwrap();
+      toast.success(`Đã gỡ lô "${takedownTarget.title}" theo quyền quản trị.`);
       setTakedownTarget(null);
+      setTakedownPublicReason("");
+      setTakedownInternalNote("");
       refetch();
     } catch (err: any) {
       toast.error(err?.data?.message || "Không thể gỡ bài món ăn");
+      if (err?.status === 409) refetch();
     }
   };
 
   const handleRestoreListing = async (item: ListingDTO) => {
     try {
-      await toggleStatusMutation({ id: item.id, status: "AVAILABLE" }).unwrap();
-      toast.success(`Đã mở lại quyền hiển thị cho món "${item.title}".`);
+      const res = await adminRestore({
+        id: item.id,
+        expectedVersion: item.version,
+      }).unwrap();
+
+      if (res.restoredToSale) {
+        toast.success(`Đã mở lại quyền hiển thị cho lô "${item.title}".`);
+      } else {
+        setRestoreResultInfo({
+          listingTitle: item.title,
+          remainingBlockers: res.remainingBlockers || [],
+          openOrdersCount: res.openOrdersCount || 0,
+        });
+      }
       refetch();
     } catch (err: any) {
-      toast.error(err?.data?.message || "Không thể khôi phục trạng thái món");
+      toast.error(err?.data?.message || "Không thể khôi phục trạng thái lô");
+      if (err?.status === 409) refetch();
     }
   };
 
   return (
     <div className="flex-1 space-y-6 p-4 md:p-6">
       <AdminPageHeader
-        title="Kiểm duyệt món ăn toàn sàn"
-        description="Giám sát danh mục sản phẩm từ các đối tác F&B, kiểm tra thời hạn sử dụng và can thiệp gỡ bỏ kịp thời khi phát hiện sai phạm."
+        title="Kiểm duyệt lô món ăn toàn sàn"
+        description="Lọc toàn bộ dữ liệu trước phân trang, phân biệt rõ nguyên nhân chặn và ghi nhận căn cứ gỡ theo quyền quản trị."
       />
 
-      {/* Stats Overview */}
+      {isError && (
+        <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/5 text-xs text-destructive">
+          Không thể tải danh sách lô món ăn. Vui lòng thử lại.
+        </div>
+      )}
+
+      {/* Global Stats Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <AdminStatCard
-          title="Tổng số món trên hệ thống"
-          value={totalCount}
+          title="Tổng số lô toàn sàn"
+          value={stats.total}
           icon={<UtensilsCrossed className="size-5" />}
           iconClassName="bg-primary/10 text-primary"
-          description="Bao gồm tất cả trạng thái"
+          description="Thống kê toàn bộ dữ liệu"
         />
         <AdminStatCard
-          title="Đang mở bán khả dụng"
-          value={availableCount}
+          title="Đang mở bán đủ điều kiện"
+          value={stats.available}
           icon={<CheckCircle2 className="size-5" />}
           iconClassName="bg-emerald-500/10 text-emerald-600"
-          description="Đang hiển thị trên chợ cứu trợ"
+          description="Còn hạn, còn tồn & không bị chặn"
         />
         <AdminStatCard
-          title="Sắp hết hạn trong ngày"
-          value={expiringCount}
+          title="Sắp hết hạn mở bán"
+          value={stats.expiringSoon}
           icon={<Clock className="size-5" />}
           iconClassName="bg-amber-500/10 text-amber-600"
-          description="Cần ưu tiên đẩy mạnh cứu trợ"
+          description="EXPIRING_SOON đủ điều kiện"
         />
         <AdminStatCard
-          title="Đã can thiệp gỡ bài"
-          value={unavailableCount}
+          title="Đang bị ẩn / đình chỉ"
+          value={stats.blocked}
           icon={<ShieldAlert className="size-5" />}
           iconClassName="bg-destructive/10 text-destructive"
-          description="Món vi phạm hoặc đối tác ẩn"
+          description="Admin gỡ, ATTP hoặc tạm ngừng"
         />
       </div>
 
       {/* Filter & Search Toolbar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1 max-w-3xl">
-          {/* Status Filter */}
+        <div className="flex flex-wrap items-center gap-2 flex-1">
           <Select
             value={selectedStatus}
-            onValueChange={(val) => setSelectedStatus(val as ListingStatus | "ALL")}
+            onValueChange={(val) => {
+              setSelectedStatus(val as ListingStatus | "ALL");
+              setPage(1);
+            }}
           >
-            <SelectTrigger className="w-[170px]">
-              <SelectValue placeholder="Lọc theo trạng thái" />
+            <SelectTrigger className="w-[160px] text-xs">
+              <SelectValue placeholder="Trạng thái" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Tất cả trạng thái</SelectItem>
@@ -174,37 +217,62 @@ export default function AdminListingsPage() {
               <SelectItem value="EXPIRING_SOON">Sắp hết hạn</SelectItem>
               <SelectItem value="SOLD_OUT">Đã bán hết</SelectItem>
               <SelectItem value="EXPIRED">Đã hết hạn</SelectItem>
-              <SelectItem value="UNAVAILABLE">Đã gỡ bài</SelectItem>
+              <SelectItem value="UNAVAILABLE">Tạm ngừng</SelectItem>
             </SelectContent>
           </Select>
 
-          {/* Category Filter */}
           <Select
             value={selectedCategory}
-            onValueChange={(val) => setSelectedCategory(val as FoodCategory | "ALL")}
+            onValueChange={(val) => {
+              setSelectedCategory(val as FoodCategory | "ALL");
+              setPage(1);
+            }}
           >
-            <SelectTrigger className="w-[190px]">
-              <SelectValue placeholder="Lọc theo danh mục" />
+            <SelectTrigger className="w-[175px] text-xs">
+              <SelectValue placeholder="Danh mục" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Tất cả danh mục</SelectItem>
-              <SelectItem value="COOKED_MEAL">Cơm & Món nóng</SelectItem>
-              <SelectItem value="BAKERY">Bánh mì & Bánh ngọt</SelectItem>
-              <SelectItem value="FRUITS">Rau củ & Trái cây</SelectItem>
+              <SelectItem value="COOKED_MEAL">Cơm &amp; Món nóng</SelectItem>
+              <SelectItem value="BAKERY">Bánh mì &amp; Bánh ngọt</SelectItem>
+              <SelectItem value="FRUITS">Rau củ &amp; Trái cây</SelectItem>
               <SelectItem value="GROCERIES">Thực phẩm tạp hóa</SelectItem>
-              <SelectItem value="DRINKS">Đồ uống & Trà</SelectItem>
+              <SelectItem value="DRINKS">Đồ uống &amp; Trà</SelectItem>
               <SelectItem value="OTHER">Món khác</SelectItem>
             </SelectContent>
           </Select>
 
-          {/* Search Input */}
-          <div className="relative flex-1 min-w-[220px]">
+          <Select
+            value={selectedBlockReason}
+            onValueChange={(val) => {
+              setSelectedBlockReason(val);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-[185px] text-xs">
+              <SelectValue placeholder="Nguyên nhân chặn" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Mọi nguyên nhân</SelectItem>
+              <SelectItem value="ADMIN_HIDDEN">Admin gỡ</SelectItem>
+              <SelectItem value="SAFETY_SUSPENDED">Đình chỉ ATTP</SelectItem>
+              <SelectItem value="PARTNER_CLOSED">Quán tạm ngừng</SelectItem>
+              <SelectItem value="PARTNER_SUSPENDED">Quán đình chỉ hậu kiểm</SelectItem>
+              <SelectItem value="SOLD_OUT">Hết tồn</SelectItem>
+              <SelectItem value="EXPIRED">Hết hạn</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <Input
-              placeholder="Tìm theo tên món hoặc đối tác..."
+              placeholder="Tìm theo tên lô, mã lô, tên quán..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-8"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              className="pl-8 text-xs"
             />
           </div>
         </div>
@@ -214,7 +282,7 @@ export default function AdminListingsPage() {
           size="sm"
           onClick={() => refetch()}
           disabled={isFetching}
-          className="shrink-0"
+          className="shrink-0 text-xs"
         >
           {isFetching ? <Loader2 className="size-4 animate-spin mr-1.5" /> : null}
           Làm mới
@@ -227,12 +295,12 @@ export default function AdminListingsPage() {
           {isLoading ? (
             <div className="py-16 text-center text-muted-foreground flex flex-col items-center justify-center gap-2">
               <Loader2 className="size-6 animate-spin text-primary" />
-              <span className="text-sm">Đang tải danh sách món ăn...</span>
+              <span className="text-sm">Đang tải danh sách lô món ăn...</span>
             </div>
-          ) : filteredListings.length === 0 ? (
+          ) : listings.length === 0 ? (
             <div className="p-8">
               <AdminEmptyState
-                title="Không tìm thấy món ăn nào"
+                title="Không tìm thấy lô món ăn nào"
                 description="Không có món ăn nào phù hợp với điều kiện tìm kiếm và bộ lọc hiện tại."
               />
             </div>
@@ -241,132 +309,88 @@ export default function AdminListingsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[280px]">Món ăn</TableHead>
-                    <TableHead>Đối tác F&B</TableHead>
-                    <TableHead>Giá gốc / Cứu trợ</TableHead>
-                    <TableHead>Khung giờ & Hạn dùng</TableHead>
-                    <TableHead>Chỉ số AI</TableHead>
-                    <TableHead>Trạng thái</TableHead>
+                    <TableHead className="w-[260px]">Lô món ăn</TableHead>
+                    <TableHead>Đối tác F&amp;B</TableHead>
+                    <TableHead>Giá &amp; Tồn</TableHead>
+                    <TableHead>Hạn dùng</TableHead>
+                    <TableHead>Trạng thái &amp; Nguyên nhân chặn</TableHead>
                     <TableHead className="text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredListings.map((item) => {
-                    const discountPercent =
-                      item.originalPrice > 0
-                        ? Math.round(
-                            ((item.originalPrice - item.discountPrice) / item.originalPrice) * 100
-                          )
-                        : 0;
-
+                  {listings.map((item) => {
+                    const reasons = Array.isArray(item.blockReasons) ? item.blockReasons : [];
                     return (
                       <TableRow key={item.id}>
-                        {/* Title & Image */}
                         <TableCell>
                           <div className="flex items-center gap-3">
-                            <div className="size-11 rounded-lg overflow-hidden bg-muted shrink-0 border relative">
-                              {item.imageUrls?.[0] ? (
-                                <Image
-                                  src={item.imageUrls[0]}
-                                  alt={item.title}
-                                  fill
-                                  sizes="44px"
-                                  className="object-cover"
-                                />
-                              ) : (
-                                <UtensilsCrossed className="size-5 text-muted-foreground m-auto" />
-                              )}
-                            </div>
+                            <ManagementThumbnail
+                              src={item.imageUrls?.[0]}
+                              className="size-11"
+                              fallback={<UtensilsCrossed className="size-5" />}
+                            />
                             <div className="min-w-0">
-                              <span className="block font-semibold text-foreground text-sm truncate max-w-[200px]">
+                              <span className="block font-semibold text-foreground text-sm truncate max-w-[180px]">
                                 {item.title}
                               </span>
-                              <span className="text-xs text-muted-foreground block">
-                                {CATEGORY_LABELS[item.category] || item.category} • Còn {item.quantity}{" "}
-                                {item.unit || "phần"}
+                              <span className="text-[11px] text-muted-foreground block font-mono">
+                                {CATEGORY_LABELS[item.category] || item.category} • v{item.version ?? 1}
                               </span>
                             </div>
                           </div>
                         </TableCell>
 
-                        {/* Partner Info */}
                         <TableCell>
-                          <div className="flex items-center gap-1.5 font-medium text-foreground text-sm">
+                          <div className="flex items-center gap-1.5 font-medium text-foreground text-xs">
                             <Building2 className="size-3.5 text-muted-foreground shrink-0" />
-                            <span className="truncate max-w-[170px]">{item.partnerName || "Quán đối tác"}</span>
+                            <span className="truncate max-w-[160px]">{item.partnerName || "Quán đối tác"}</span>
                           </div>
-                          <div className="text-xs text-muted-foreground truncate max-w-[200px] pl-5">
-                            {item.partnerAddress || "Chưa có địa chỉ"}
+                          {(item.openOrdersCount ?? 0) > 0 && (
+                            <span className="text-[11px] text-amber-600 font-medium block pl-5">
+                              {item.openOrdersCount} đơn đang mở
+                            </span>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="text-xs">
+                          <strong className="block">{item.discountPrice.toLocaleString("vi-VN")}đ</strong>
+                          <span className="text-muted-foreground">
+                            Còn {item.quantity} {item.unit || "phần"}
+                          </span>
+                        </TableCell>
+
+                        <TableCell className="text-xs text-muted-foreground">
+                          <div className="flex items-center gap-1">
+                            <Clock className="size-3" />
+                            <span>{item.pickupStartTime} - {item.pickupEndTime}</span>
+                          </div>
+                          <div className="flex items-center gap-1 text-[11px]">
+                            <Calendar className="size-3" />
+                            <span>{new Date(item.expiryAt).toLocaleString("vi-VN")}</span>
                           </div>
                         </TableCell>
 
-                        {/* Price */}
                         <TableCell>
-                          <div className="flex items-center gap-1.5">
-                            <div>
-                              <span className="font-bold text-sm text-foreground block">
-                                {item.discountPrice.toLocaleString("vi-VN")}đ
-                              </span>
-                              <span className="text-xs text-muted-foreground line-through block">
-                                {item.originalPrice.toLocaleString("vi-VN")}đ
-                              </span>
-                            </div>
-                            {discountPercent > 0 && (
-                              <Badge variant="outline" className="text-[10px] text-emerald-600 bg-emerald-50 border-emerald-200">
-                                -{discountPercent}%
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-
-                        {/* Expiry & Pickup Time */}
-                        <TableCell>
-                          <div className="text-xs space-y-0.5">
-                            <div className="text-muted-foreground flex items-center gap-1">
-                              <Clock className="size-3 text-muted-foreground" />
-                              <span>{item.pickupStartTime} - {item.pickupEndTime}</span>
-                            </div>
-                            <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                              <Calendar className="size-3 text-muted-foreground" />
-                              <span>HSD: {new Date(item.expiryAt).toLocaleDateString("vi-VN")}</span>
-                            </div>
-                          </div>
-                        </TableCell>
-
-                        {/* AI Score */}
-                        <TableCell>
-                          <div className="flex flex-col gap-1">
-                            <Badge variant="outline" className="font-mono text-[11px] w-fit">
-                              <Sparkles className="size-3 text-amber-500 mr-1" />
-                              Score: {item.urgencyScore ?? "—"}
+                          <div className="flex flex-wrap gap-1">
+                            <Badge variant="outline" className="text-[10px]">
+                              {STATUS_LABELS[item.status] || item.status}
                             </Badge>
-                            {item.wasteRisk && (
-                              <span className="text-[10px] text-muted-foreground uppercase font-semibold">
-                                {item.wasteRisk}
-                              </span>
-                            )}
+                            {reasons.map((r: any, idx: number) => (
+                              <Badge
+                                key={idx}
+                                variant={
+                                  r.code === "ADMIN_HIDDEN" || r.code === "SAFETY_SUSPENDED"
+                                    ? "destructive"
+                                    : "secondary"
+                                }
+                                className="text-[10px]"
+                              >
+                                {typeof r === "string" ? r : r.label}
+                              </Badge>
+                            ))}
                           </div>
                         </TableCell>
 
-                        {/* Status */}
-                        <TableCell>
-                          <Badge
-                            variant={
-                              item.status === "AVAILABLE"
-                                ? "default"
-                                : item.status === "EXPIRING_SOON"
-                                ? "secondary"
-                                : item.status === "UNAVAILABLE"
-                                ? "destructive"
-                                : "outline"
-                            }
-                            className="text-xs"
-                          >
-                            {STATUS_LABELS[item.status] || item.status}
-                          </Badge>
-                        </TableCell>
-
-                        {/* Actions */}
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             <Button
@@ -379,12 +403,16 @@ export default function AdminListingsPage() {
                               Chi tiết
                             </Button>
 
-                            {item.status === "AVAILABLE" || item.status === "EXPIRING_SOON" ? (
+                            {!item.hiddenByAdmin ? (
                               <Button
                                 variant="destructive"
                                 size="sm"
                                 className="h-8 text-xs"
-                                onClick={() => setTakedownTarget(item)}
+                                onClick={() => {
+                                  setTakedownTarget(item);
+                                  setTakedownPublicReason("");
+                                  setTakedownInternalNote("");
+                                }}
                               >
                                 Gỡ bài
                               </Button>
@@ -394,9 +422,9 @@ export default function AdminListingsPage() {
                                 size="sm"
                                 className="h-8 text-xs"
                                 onClick={() => handleRestoreListing(item)}
-                                disabled={isToggling}
+                                disabled={isRestoring}
                               >
-                                Mở lại
+                                Gỡ ẩn Admin
                               </Button>
                             )}
                           </div>
@@ -411,127 +439,109 @@ export default function AdminListingsPage() {
         </CardContent>
       </Card>
 
-      {/* Dialog 1: Xem chi tiết toàn diện thông tin món ăn */}
+      {meta.totalPages > 1 && (
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>
+            Trang {meta.page} / {meta.totalPages} (Tổng {meta.total} kết quả khớp bộ lọc)
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={meta.page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Trang trước
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={meta.page >= meta.totalPages}
+              onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
+            >
+              Trang sau
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Dialog Chi tiết lô & Căn cứ gỡ */}
       <Dialog open={!!detailItem} onOpenChange={(open) => !open && setDetailItem(null)}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           {detailItem && (
             <>
               <DialogHeader>
-                <div className="flex items-center gap-2">
-                  <UtensilsCrossed className="size-5 text-primary" />
-                  <DialogTitle>{detailItem.title}</DialogTitle>
-                </div>
-                <DialogDescription>
-                  Thông tin kiểm duyệt danh mục thực phẩm cứu trợ của đối tác F&B.
+                <DialogTitle className="text-base">{detailItem.title}</DialogTitle>
+                <DialogDescription className="text-xs font-mono">
+                  Mã lô: {detailItem.id} • Phiên bản: v{detailItem.version ?? 1}
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="space-y-4 text-xs">
-                {/* Images */}
-                {detailItem.imageUrls && detailItem.imageUrls.length > 0 && (
-                  <div className="grid grid-cols-3 gap-2">
-                    {detailItem.imageUrls.map((url, idx) => (
-                      <div key={idx} className="relative aspect-video rounded-lg overflow-hidden border bg-muted">
-                        <Image
-                          src={url}
-                          alt={`${detailItem.title} ${idx + 1}`}
-                          fill
-                          sizes="200px"
-                          className="object-cover"
-                        />
-                      </div>
+              <div className="space-y-3 text-xs">
+                {Array.isArray(detailItem.imageUrls) && detailItem.imageUrls.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {detailItem.imageUrls.map((url, index) => (
+                      <ManagementThumbnail
+                        key={`${url}-${index}`}
+                        src={url}
+                        alt={`Ảnh ${index + 1} của ${detailItem.title}`}
+                        className="aspect-[4/3] h-auto w-full"
+                      />
                     ))}
                   </div>
                 )}
-
-                {/* Metadata Grid */}
-                <div className="grid grid-cols-2 gap-3 p-3.5 bg-muted/40 rounded-lg border">
+                <div className="grid grid-cols-2 gap-3 p-3 bg-muted/40 rounded-lg border">
                   <div>
-                    <span className="text-muted-foreground block">Đối tác cung cấp:</span>
-                    <strong className="text-foreground text-sm">{detailItem.partnerName}</strong>
-                    <span className="text-muted-foreground block text-[11px] mt-0.5">{detailItem.partnerAddress}</span>
+                    <span className="text-muted-foreground block">Đối tác</span>
+                    <strong>{detailItem.partnerName}</strong>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block">Danh mục món:</span>
-                    <Badge variant="outline" className="mt-1">
-                      {CATEGORY_LABELS[detailItem.category] || detailItem.category}
-                    </Badge>
+                    <span className="text-muted-foreground block">Đơn đang mở</span>
+                    <strong>{detailItem.openOrdersCount ?? 0} đơn</strong>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block">Giá gốc & Giá bán:</span>
-                    <div className="flex items-baseline gap-2 mt-0.5">
-                      <strong className="text-sm font-bold text-primary">
-                        {detailItem.discountPrice.toLocaleString("vi-VN")}đ
-                      </strong>
-                      <span className="line-through text-muted-foreground">
-                        {detailItem.originalPrice.toLocaleString("vi-VN")}đ
-                      </span>
-                    </div>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground block">Số lượng & Đơn vị:</span>
-                    <strong className="text-foreground">
-                      {detailItem.quantity} {detailItem.unit || "phần"}
+                    <span className="text-muted-foreground block">Giá bán / Giá gốc</span>
+                    <strong>
+                      {detailItem.discountPrice.toLocaleString("vi-VN")}đ /{" "}
+                      {detailItem.originalPrice.toLocaleString("vi-VN")}đ
                     </strong>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block">Khung giờ nhận món:</span>
-                    <strong className="text-foreground">
-                      {detailItem.pickupStartTime} — {detailItem.pickupEndTime}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground block">Hạn sử dụng (Expiry):</span>
-                    <strong className="text-foreground">
-                      {new Date(detailItem.expiryAt).toLocaleString("vi-VN")}
+                    <span className="text-muted-foreground block">Chỉ số AI</span>
+                    <strong>
+                      <Sparkles className="size-3 inline mr-1 text-amber-500" />
+                      {detailItem.urgencyScore ?? "—"} ({detailItem.wasteRisk || "N/A"})
                     </strong>
                   </div>
                 </div>
 
-                {/* Description */}
-                {detailItem.description && (
-                  <div className="space-y-1">
-                    <label className="font-semibold text-foreground block">Mô tả món ăn:</label>
-                    <p className="p-3 bg-muted/20 border rounded-lg leading-relaxed text-muted-foreground">
-                      {detailItem.description}
-                    </p>
+                {detailItem.hiddenByAdmin && (
+                  <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/5 space-y-1">
+                    <strong className="text-destructive block">Thông tin quyết định gỡ của Admin</strong>
+                    <div>Mã lý do: <span className="font-mono">{detailItem.adminTakedownReasonCode || "—"}</span></div>
+                    <div>Lý do công khai: {detailItem.adminTakedownPublicReason || "—"}</div>
+                    {detailItem.adminTakedownInternalNote && (
+                      <div className="text-muted-foreground">Ghi chú nội bộ: {detailItem.adminTakedownInternalNote}</div>
+                    )}
+                    {detailItem.adminTakedownAt && (
+                      <div className="text-[11px] text-muted-foreground">
+                        Thời điểm: {new Date(detailItem.adminTakedownAt).toLocaleString("vi-VN")}
+                        {detailItem.adminTakedownBy ? ` • Người xử lý: ${detailItem.adminTakedownBy}` : ""}
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/* Safety Notes */}
                 {detailItem.safetyNotes && (
-                  <div className="space-y-1">
-                    <label className="font-semibold text-destructive block flex items-center gap-1">
-                      <AlertTriangle className="size-3.5" />
-                      Lưu ý an toàn / Thành phần gây dị ứng:
-                    </label>
-                    <p className="p-3 bg-destructive/10 border border-destructive/20 text-destructive rounded-lg leading-relaxed">
-                      {detailItem.safetyNotes}
-                    </p>
+                  <div className="p-3 rounded-lg border bg-amber-50/40 text-amber-900">
+                    <AlertTriangle className="size-3.5 inline mr-1" />
+                    {detailItem.safetyNotes}
                   </div>
                 )}
-
-                {/* AI Valuation & Insights */}
-                <div className="p-3 bg-primary/5 rounded-lg border border-primary/20 space-y-1.5">
-                  <span className="font-bold text-primary flex items-center gap-1.5">
-                    <Sparkles className="size-4" />
-                    Chỉ số định giá & thuật toán AI
-                  </span>
-                  <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                    <div>
-                      <span className="text-muted-foreground block">Urgency Score:</span>
-                      <strong>{detailItem.urgencyScore ?? "N/A"} / 100</strong>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground block">Waste Risk:</span>
-                      <strong className="uppercase">{detailItem.wasteRisk || "N/A"}</strong>
-                    </div>
-                  </div>
-                </div>
               </div>
 
-              <DialogFooter className="mt-2">
-                <Button variant="outline" onClick={() => setDetailItem(null)}>
+              <DialogFooter>
+                <Button variant="outline" size="sm" onClick={() => setDetailItem(null)}>
                   Đóng
                 </Button>
               </DialogFooter>
@@ -540,59 +550,102 @@ export default function AdminListingsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog 2: Xác nhận gỡ bài món ăn (Safe Takedown) */}
+      {/* Dialog Gỡ bài có lý do công khai + ghi chú nội bộ */}
       <Dialog open={!!takedownTarget} onOpenChange={(open) => !open && setTakedownTarget(null)}>
         <DialogContent className="max-w-md">
           {takedownTarget && (
             <>
               <DialogHeader>
-                <div className="flex items-center gap-2">
-                  <ShieldAlert className="size-5 text-destructive" />
-                  <DialogTitle className="text-destructive">Gỡ bỏ món ăn khỏi chợ</DialogTitle>
-                </div>
-                <DialogDescription>
-                  Món ăn sẽ bị ẩn ngay lập tức (UNAVAILABLE) và khách hàng không thể tiếp tục đặt giữ món này.
+                <DialogTitle className="text-destructive text-base">Gỡ bỏ lô món ăn theo quyền Admin</DialogTitle>
+                <DialogDescription className="text-xs">
+                  Chặn mua mới trên Tìm kiếm, Bản đồ, Chat và trang Chi tiết. Lịch sử của người đã đặt vẫn được giữ.
                 </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-3 text-xs">
-                <div className="p-3 bg-muted/40 rounded-lg border space-y-1">
-                  <div className="font-bold text-foreground text-sm">{takedownTarget.title}</div>
-                  <div className="text-muted-foreground">Quán: {takedownTarget.partnerName}</div>
-                  <div className="font-semibold text-primary">{takedownTarget.discountPrice.toLocaleString("vi-VN")}đ</div>
+                <div className="p-3 bg-muted/40 rounded-lg border">
+                  <div className="font-bold">{takedownTarget.title}</div>
+                  <div className="text-muted-foreground">
+                    Mã lô: <span className="font-mono">{takedownTarget.id}</span> • Quán: {takedownTarget.partnerName}
+                  </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-foreground block">
-                    Lý do can thiệp gỡ bài: <span className="text-destructive">*</span>
-                  </label>
-                  <Select
-                    value={takedownReason}
-                    onValueChange={(val) => setTakedownReason(val)}
-                  >
-                    <SelectTrigger className="w-full text-xs">
+                <div>
+                  <label className="font-semibold block mb-1">Nhóm lý do *</label>
+                  <Select value={takedownReasonCode} onValueChange={setTakedownReasonCode}>
+                    <SelectTrigger className="text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="VIOLATION_SAFETY">Nghi ngờ vi phạm an toàn vệ sinh thực phẩm</SelectItem>
-                      <SelectItem value="MISLEADING_INFO">Thông tin mô tả hoặc hình ảnh sai lệch thực tế</SelectItem>
-                      <SelectItem value="EXPIRED_ITEM">Thực phẩm đã cận kề giờ hỏng không đảm bảo</SelectItem>
-                      <SelectItem value="PRICE_IRREGULARITY">Giá bán hoặc mức giảm giá bất thường</SelectItem>
-                      <SelectItem value="PARTNER_REQUEST">Đối tác F&B đề nghị hỗ trợ gỡ bài khẩn</SelectItem>
-                      <SelectItem value="OTHER">Lý do điều phối kỹ thuật khác</SelectItem>
+                      <SelectItem value="VIOLATION_SAFETY">Nghi ngờ vi phạm ATTP</SelectItem>
+                      <SelectItem value="MISLEADING_INFO">Mô tả / hình ảnh sai lệch</SelectItem>
+                      <SelectItem value="EXPIRED_ITEM">Thực phẩm cận giờ hỏng</SelectItem>
+                      <SelectItem value="PRICE_IRREGULARITY">Giá bán bất thường</SelectItem>
+                      <SelectItem value="OTHER">Lý do quản trị khác</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
+
+                <div>
+                  <label className="font-semibold block mb-1">Lý do công khai gửi quán *</label>
+                  <Input
+                    value={takedownPublicReason}
+                    onChange={(e) => setTakedownPublicReason(e.target.value)}
+                    placeholder="Ví dụ: Hình ảnh không khớp món thực tế, vui lòng cập nhật lại."
+                    className="text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold block mb-1">Ghi chú nội bộ (chỉ BQT xem)</label>
+                  <Input
+                    value={takedownInternalNote}
+                    onChange={(e) => setTakedownInternalNote(e.target.value)}
+                    placeholder="Ghi chú căn cứ kiểm tra..."
+                    className="text-xs"
+                  />
+                </div>
               </div>
 
-              <DialogFooter className="gap-2 mt-2">
-                <Button variant="outline" onClick={() => setTakedownTarget(null)}>
+              <DialogFooter>
+                <Button variant="outline" size="sm" onClick={() => setTakedownTarget(null)}>
                   Hủy
                 </Button>
-                <Button variant="destructive" onClick={handleConfirmTakedown} disabled={isToggling}>
-                  {isToggling ? <Loader2 className="size-4 animate-spin mr-1.5" /> : null}
-                  Xác nhận gỡ bài
+                <Button variant="destructive" size="sm" disabled={isTakingDown} onClick={handleConfirmTakedown}>
+                  {isTakingDown ? <Loader2 className="size-4 animate-spin mr-1.5" /> : null}
+                  Xác nhận gỡ lô
                 </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Thông báo rào cản còn lại sau khi gỡ ẩn Admin */}
+      <Dialog open={!!restoreResultInfo} onOpenChange={(open) => !open && setRestoreResultInfo(null)}>
+        <DialogContent className="max-w-md">
+          {restoreResultInfo && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="text-base">Đã gỡ ẩn Admin, lô vẫn chưa mở bán</DialogTitle>
+                <DialogDescription className="text-xs">
+                  Lô &ldquo;{restoreResultInfo.listingTitle}&rdquo; vẫn còn các điều kiện chặn độc lập khác:
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-2 text-xs">
+                <div className="flex flex-wrap gap-1.5">
+                  {restoreResultInfo.remainingBlockers.map((b) => (
+                    <Badge key={b.code} variant="destructive">{b.label}</Badge>
+                  ))}
+                </div>
+                {restoreResultInfo.openOrdersCount > 0 && (
+                  <p className="text-muted-foreground">
+                    Hiện còn <strong>{restoreResultInfo.openOrdersCount}</strong> đơn đang mở (không tự hủy).
+                  </p>
+                )}
+              </div>
+              <DialogFooter>
+                <Button size="sm" onClick={() => setRestoreResultInfo(null)}>Đã hiểu</Button>
               </DialogFooter>
             </>
           )}

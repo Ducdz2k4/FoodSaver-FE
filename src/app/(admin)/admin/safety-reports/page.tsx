@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
-import { AdminPageHeader, AdminEmptyState, AdminStatCard } from "@/components/admin";
+import React, { useCallback, useEffect, useState } from "react";
+import { AdminPageHeader, AdminEmptyState, AdminStatCard, AdminOrderTimelineDialog } from "@/components/admin";
 import { Card, CardContent } from "@/components/admin/ui/card";
+import { ManagementThumbnail } from "@/components/common/ManagementThumbnail";
 import {
   Table,
   TableHeader,
@@ -13,7 +14,6 @@ import {
 } from "@/components/admin/ui/table";
 import { Badge } from "@/components/admin/ui/badge";
 import { Button } from "@/components/admin/ui/button";
-import { Input } from "@/components/admin/ui/input";
 import {
   Select,
   SelectContent,
@@ -31,6 +31,7 @@ import {
 } from "@/components/admin/ui/dialog";
 import {
   useGetAdminSafetyReportsQuery,
+  useLazyGetAdminSafetyReportByIdQuery,
   useUpdateAdminSafetyReportMutation,
 } from "@/redux/api/admin/adminSafetyReportApi";
 import {
@@ -47,6 +48,7 @@ import {
   AlertTriangle,
   Loader2,
   ExternalLink,
+  Bell,
 } from "lucide-react";
 
 const ISSUE_TYPE_LABELS: Record<SafetyReportIssueType, string> = {
@@ -70,15 +72,17 @@ export default function AdminSafetyReportsPage() {
   const [selectedIssueType, setSelectedIssueType] = useState<SafetyReportIssueType | "ALL">("ALL");
   const [page, setPage] = useState(1);
 
-  // Dialog State
   const [selectedReport, setSelectedReport] = useState<FoodSafetyReportDTO | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [newStatus, setNewStatus] = useState<SafetyReportStatus>("REVIEWING");
-  const [resolutionText, setResolutionText] = useState("");
-  const [adminNotesText, setAdminNotesText] = useState("");
-  const [actionOnListing, setActionOnListing] = useState<"HIDE_LISTING" | "KEEP">("KEEP");
+  const [customerMessage, setCustomerMessage] = useState("");
+  const [partnerNotice, setPartnerNotice] = useState("");
+  const [internalNotes, setInternalNotes] = useState("");
+  const [temporaryMeasure, setTemporaryMeasure] = useState<"NONE" | "HIDE_LISTING_TEMP">("NONE");
+  const [actionOnListing, setActionOnListing] = useState<"HIDE_LISTING" | "KEEP" | "RELEASE_SAFETY_SUSPENSION">("KEEP");
+  const [timelineOrder, setTimelineOrder] = useState<string | null>(null);
 
-  const { data, isLoading, isFetching, refetch } = useGetAdminSafetyReportsQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useGetAdminSafetyReportsQuery({
     status: selectedStatus,
     issueType: selectedIssueType,
     page,
@@ -89,87 +93,120 @@ export default function AdminSafetyReportsPage() {
 
   const reports = data?.reports || [];
   const meta = data?.meta || { total: 0, page: 1, limit: 20, totalPages: 1 };
+  const stats = meta.stats || { total: meta.total, open: 0, reviewing: 0, resolved: 0, rejected: 0 };
 
-  // Calculate quick stats
-  const totalCount = meta.total;
-  const openCount = reports.filter((r) => r.status === "OPEN").length;
-  const reviewingCount = reports.filter((r) => r.status === "REVIEWING").length;
-  const resolvedCount = reports.filter((r) => r.status === "RESOLVED").length;
-
-  const handleOpenDialog = (report: FoodSafetyReportDTO) => {
+  const [fetchReport] = useLazyGetAdminSafetyReportByIdQuery();
+  const handleOpenDialog = useCallback((report: FoodSafetyReportDTO) => {
     setSelectedReport(report);
     setNewStatus(report.status === "OPEN" ? "REVIEWING" : report.status);
-    setResolutionText(report.resolution || "");
-    setAdminNotesText(report.adminNotes || "");
+    setCustomerMessage(report.customerMessage || report.resolution || "");
+    setPartnerNotice(report.partnerNotice || "");
+    setInternalNotes(report.internalNotes || report.adminNotes || "");
+    setTemporaryMeasure(report.temporaryMeasure === "HIDE_LISTING_TEMP" ? "HIDE_LISTING_TEMP" : "NONE");
     setActionOnListing("KEEP");
     setIsDialogOpen(true);
-  };
+  }, []);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("reportId");
+    if (!id) return;
+    let active = true;
+    fetchReport(id).unwrap().then((report) => { if (active) handleOpenDialog(report); })
+      .catch(() => { if (active) toast.error("Không mở được hồ sơ ATTP."); });
+    return () => { active = false; };
+  }, [fetchReport, handleOpenDialog]);
 
   const handleSaveResolution = async () => {
     if (!selectedReport) return;
 
+    if ((newStatus === "RESOLVED" || newStatus === "REJECTED") && !customerMessage.trim()) {
+      toast.error("Vui lòng nhập căn cứ / nội dung kết luận gửi khách hàng.");
+      return;
+    }
+
     try {
-      await updateSafetyReportMutation({
+      const res = await updateSafetyReportMutation({
         id: selectedReport.id,
         status: newStatus,
-        resolution: resolutionText.trim() || undefined,
-        adminNotes: adminNotesText.trim() || undefined,
-        actionOnListing: actionOnListing === "HIDE_LISTING" ? "HIDE_LISTING" : undefined,
+        customerMessage: customerMessage.trim() || undefined,
+        partnerNotice: partnerNotice.trim() || undefined,
+        internalNotes: internalNotes.trim() || undefined,
+        temporaryMeasure,
+        actionOnListing,
+        expectedVersion: selectedReport.version,
       }).unwrap();
 
-      toast.success(
-        `Đã cập nhật sự cố #${selectedReport.reportNumber} sang trạng thái: ${STATUS_LABELS[newStatus]}`
-      );
+      if (res.releaseBlockedByOtherReports && res.releaseBlockedByOtherReports > 0) {
+        toast.warning(
+          `Đã cập nhật #${selectedReport.reportNumber}, nhưng lô vẫn bị đình chỉ vì còn ${res.releaseBlockedByOtherReports} sự cố ATTP khác chưa kết luận.`
+        );
+      } else if (res.notificationStatus === "FAILED") {
+        toast.warning(
+          `Đã lưu kết luận #${selectedReport.reportNumber}, nhưng gửi thông báo thất bại (${res.notificationError || "lỗi kênh gửi"}).`
+        );
+      } else {
+        toast.success(
+          `Đã cập nhật sự cố #${selectedReport.reportNumber} sang: ${STATUS_LABELS[newStatus]}`
+        );
+      }
       setIsDialogOpen(false);
       refetch();
     } catch (err: any) {
       toast.error(err?.data?.message || "Không thể cập nhật báo cáo sự cố");
+      if (err?.status === 409) refetch();
     }
   };
+
+  const isSelectedConcluded = selectedReport?.status === "RESOLVED" || selectedReport?.status === "REJECTED";
 
   return (
     <div className="flex-1 space-y-6 p-4 md:p-6">
       <AdminPageHeader
         title="Quản lý sự cố An toàn thực phẩm (ATTP)"
-        description="Tiếp nhận, thẩm tra khiếu nại chất lượng món ăn từ khách hàng và xử lý vi phạm đối tác F&B."
+        description="Tiếp nhận, thẩm định đa sự cố độc lập trên từng lô, kiểm chứng hoàn tiền sổ cái và tách biệt thông báo."
       />
 
-      {/* Stats Overview */}
+      {isError && (
+        <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/5 text-xs text-destructive">
+          Không thể tải hàng chờ sự cố ATTP.
+        </div>
+      )}
+
+      {/* Global Stats Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <AdminStatCard
           title="Tổng số sự cố ghi nhận"
-          value={totalCount}
+          value={stats.total}
           icon={<ShieldAlert className="size-5" />}
           iconClassName="bg-destructive/10 text-destructive"
           description="Toàn bộ báo cáo ATTP trong hệ thống"
         />
         <AdminStatCard
-          title="Chờ tiếp nhận xử lý"
-          value={openCount}
+          title="Chờ tiếp nhận (OPEN)"
+          value={stats.open}
           icon={<AlertTriangle className="size-5" />}
           iconClassName="bg-amber-500/10 text-amber-600"
           description="Cần phân công thẩm tra gấp"
         />
         <AdminStatCard
-          title="Đang thẩm tra đối tác"
-          value={reviewingCount}
+          title="Đang thẩm định (REVIEWING)"
+          value={stats.reviewing}
           icon={<Clock className="size-5" />}
           iconClassName="bg-sky-500/10 text-sky-600"
-          description="Đang làm việc với cửa hàng"
+          description="Có thể tạm dừng bán lô khẩn cấp"
         />
         <AdminStatCard
-          title="Đã giải quyết dứt điểm"
-          value={resolvedCount}
+          title="Đã giải quyết (RESOLVED)"
+          value={stats.resolved}
           icon={<CheckCircle2 className="size-5" />}
           iconClassName="bg-emerald-500/10 text-emerald-600"
-          description="Đã kết luận và thông báo khách"
+          description={`${stats.rejected} vụ đã bác bỏ`}
         />
       </div>
 
       {/* Filter Toolbar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Status Filter */}
           <Select
             value={selectedStatus}
             onValueChange={(val) => {
@@ -177,8 +214,8 @@ export default function AdminSafetyReportsPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Lọc theo trạng thái" />
+            <SelectTrigger className="w-[180px] text-xs">
+              <SelectValue placeholder="Lọc trạng thái" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Tất cả trạng thái</SelectItem>
@@ -189,7 +226,6 @@ export default function AdminSafetyReportsPage() {
             </SelectContent>
           </Select>
 
-          {/* Issue Type Filter */}
           <Select
             value={selectedIssueType}
             onValueChange={(val) => {
@@ -197,8 +233,8 @@ export default function AdminSafetyReportsPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-[220px]">
-              <SelectValue placeholder="Lọc theo loại sự cố" />
+            <SelectTrigger className="w-[220px] text-xs">
+              <SelectValue placeholder="Lọc loại sự cố" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Tất cả loại sự cố</SelectItem>
@@ -212,13 +248,7 @@ export default function AdminSafetyReportsPage() {
           </Select>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => refetch()}
-          disabled={isFetching}
-          className="shrink-0"
-        >
+        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching} className="text-xs">
           {isFetching ? <Loader2 className="size-4 animate-spin mr-1.5" /> : null}
           Làm mới dữ liệu
         </Button>
@@ -244,86 +274,102 @@ export default function AdminSafetyReportsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[120px]">Mã sự cố</TableHead>
-                    <TableHead>Món ăn / Đơn</TableHead>
-                    <TableHead>Đối tác F&B</TableHead>
-                    <TableHead>Khách hàng</TableHead>
+                    <TableHead>Mã sự cố</TableHead>
+                    <TableHead>Đơn / Lô / Quán</TableHead>
+                    <TableHead>Bằng chứng</TableHead>
                     <TableHead>Loại sự cố</TableHead>
-                    <TableHead>Trạng thái</TableHead>
-                    <TableHead>Thời gian</TableHead>
+                    <TableHead>Phụ trách</TableHead>
+                    <TableHead>Trạng thái &amp; TB</TableHead>
                     <TableHead className="text-right">Hành động</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {reports.map((report) => (
-                    <TableRow key={report.id}>
-                      <TableCell className="font-mono font-bold text-xs">
-                        #{report.reportNumber}
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-foreground text-sm line-clamp-1">
-                          {report.listing?.title || "Món ăn"}
-                        </div>
-                        <div className="text-xs text-muted-foreground font-mono">
-                          Đơn #{report.order?.orderNumber}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-sm">
-                          {report.partner?.businessName || "Quán đối tác"}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {report.partner?.phone || ""}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-sm">
-                          {report.customer?.fullName || "Khách hàng"}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {report.customer?.phone || report.customer?.email || ""}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="text-xs">
-                          {ISSUE_TYPE_LABELS[report.issueType] || report.issueType}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            report.status === "RESOLVED"
-                              ? "default"
-                              : report.status === "OPEN"
-                              ? "destructive"
-                              : report.status === "REVIEWING"
-                              ? "secondary"
-                              : "outline"
-                          }
-                          className="text-xs"
-                        >
-                          {STATUS_LABELS[report.status] || report.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {new Date(report.createdAt).toLocaleDateString("vi-VN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          day: "2-digit",
-                          month: "2-digit",
-                        })}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleOpenDialog(report)}
-                        >
-                          Xem & Xử lý
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {reports.map((report) => {
+                    const evidenceCount = Array.isArray(report.evidenceUrls) ? report.evidenceUrls.length : 0;
+                    return (
+                      <TableRow key={report.id}>
+                        <TableCell className="font-mono font-bold text-xs">
+                          #{report.reportNumber}
+                          <span className="block text-[10px] font-normal text-muted-foreground">
+                            {new Date(report.createdAt).toLocaleDateString("vi-VN")}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div className="font-medium text-foreground line-clamp-1">
+                            {report.listing?.title || "Món ăn"}
+                          </div>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            {report.order?.orderNumber && (
+                              <button
+                                type="button"
+                                onClick={() => setTimelineOrder(report.order!.orderNumber)}
+                                className="font-mono text-primary hover:underline cursor-pointer"
+                              >
+                                Đơn #{report.order.orderNumber}
+                              </button>
+                            )}
+                            <span className="text-muted-foreground">• {report.partner?.businessName}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {evidenceCount > 0 ? (
+                            <div className="flex items-center gap-1">
+                              <ManagementThumbnail
+                                src={report.evidenceUrls![0]}
+                                className="size-9"
+                                fallback={<FileText className="size-4" />}
+                              />
+                              {evidenceCount > 1 && (
+                                <Badge variant="outline" className="text-[10px]">+{evidenceCount - 1}</Badge>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">Không ảnh</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="text-[11px]">
+                            {ISSUE_TYPE_LABELS[report.issueType] || report.issueType}
+                          </Badge>
+                          {report.listing?.safetySuspended && (
+                            <Badge variant="destructive" className="block w-fit mt-1 text-[10px]">
+                              Lô đang đình chỉ ATTP
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {report.assignedAdmin?.fullName || report.assignedAdmin?.email || "Chưa phân công"}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <Badge
+                            variant={
+                              report.status === "RESOLVED"
+                                ? "default"
+                                : report.status === "OPEN"
+                                ? "destructive"
+                                : report.status === "REVIEWING"
+                                ? "secondary"
+                                : "outline"
+                            }
+                            className="text-[10px]"
+                          >
+                            {STATUS_LABELS[report.status] || report.status}
+                          </Badge>
+                          {report.notificationStatus && (
+                            <span className="block text-[10px] text-muted-foreground mt-1">
+                              <Bell className="size-2.5 inline mr-0.5" />
+                              TB: {report.notificationStatus}
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button variant="secondary" size="sm" onClick={() => handleOpenDialog(report)}>
+                            Xem &amp; Xử lý
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>
@@ -331,27 +377,14 @@ export default function AdminSafetyReportsPage() {
         </CardContent>
       </Card>
 
-      {/* Pagination */}
       {meta.totalPages > 1 && (
         <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>
-            Trang {meta.page} / {meta.totalPages} (Tổng cộng {meta.total} báo cáo)
-          </span>
+          <span>Trang {meta.page} / {meta.totalPages} (Tổng {meta.total} báo cáo)</span>
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={meta.page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
+            <Button variant="outline" size="sm" disabled={meta.page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
               Trang trước
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={meta.page >= meta.totalPages}
-              onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
-            >
+            <Button variant="outline" size="sm" disabled={meta.page >= meta.totalPages} onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}>
               Trang sau
             </Button>
           </div>
@@ -364,149 +397,177 @@ export default function AdminSafetyReportsPage() {
           {selectedReport && (
             <>
               <DialogHeader>
-                <div className="flex items-center gap-2">
-                  <ShieldAlert className="size-5 text-destructive" />
-                  <DialogTitle>
-                    Hồ sơ sự cố #{selectedReport.reportNumber}
-                  </DialogTitle>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="size-5 text-destructive" />
+                    <DialogTitle>
+                      Sự cố #{selectedReport.reportNumber} (v{selectedReport.version ?? 1})
+                    </DialogTitle>
+                  </div>
+                  {selectedReport.order?.orderNumber && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-xs h-7"
+                      onClick={() => setTimelineOrder(selectedReport.order!.orderNumber)}
+                    >
+                      Tra cứu đơn #{selectedReport.order.orderNumber}
+                    </Button>
+                  )}
                 </div>
-                <DialogDescription>
-                  Xem xét chi tiết phản ánh từ khách hàng và đối tác F&B để đưa ra quyết định xử lý.
+                <DialogDescription className="text-xs">
+                  Phân tách nội dung trả khách, hướng dẫn quán và ghi chú nội bộ; kiểm tra đối chiếu hoàn tiền trước khi kết luận.
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="space-y-4 text-sm">
-                {/* 1. Thông tin chung */}
-                <div className="grid grid-cols-2 gap-3 p-3.5 bg-muted/40 rounded-lg border text-xs">
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-2 gap-3 p-3 bg-muted/40 rounded-lg border">
                   <div>
-                    <span className="text-muted-foreground block">Món ăn:</span>
-                    <strong className="text-foreground">{selectedReport.listing?.title}</strong>
+                    <span className="text-muted-foreground block">Món ăn / Trạng thái ATTP:</span>
+                    <strong>{selectedReport.listing?.title}</strong>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {selectedReport.listing?.safetySuspended ? "Đang đình chỉ ATTP" : "Chưa đình chỉ"}
+                    </span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block">Mã đơn hàng:</span>
-                    <strong className="font-mono text-foreground">#{selectedReport.order?.orderNumber}</strong>
+                    <span className="text-muted-foreground block">Đối chiếu thanh toán/hoàn tiền:</span>
+                    <Badge variant={selectedReport.refundVerified ? "default" : "outline"} className="mt-1">
+                      {selectedReport.refundVerified ? "Đã có giao dịch hoàn tiền" : "Chưa ghi nhận hoàn tiền"}
+                    </Badge>
                   </div>
                   <div>
                     <span className="text-muted-foreground block">Cửa hàng đối tác:</span>
-                    <strong>{selectedReport.partner?.businessName}</strong> ({selectedReport.partner?.phone})
+                    <strong>{selectedReport.partner?.businessName}</strong>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block">Khách hàng phản ánh:</span>
-                    <strong>{selectedReport.customer?.fullName}</strong> ({selectedReport.customer?.phone || selectedReport.customer?.email})
-                  </div>
-                  <div className="col-span-2">
-                    <span className="text-muted-foreground block">Phân loại sự cố:</span>
-                    <Badge variant="outline" className="mt-1">
-                      {ISSUE_TYPE_LABELS[selectedReport.issueType]}
+                    <span className="text-muted-foreground block">Trạng thái gửi thông báo:</span>
+                    <Badge variant={selectedReport.notificationStatus === "FAILED" ? "destructive" : "secondary"}>
+                      {selectedReport.notificationStatus || "PENDING"}
                     </Badge>
+                    {selectedReport.notificationError && (
+                      <span className="block text-destructive mt-0.5">{selectedReport.notificationError}</span>
+                    )}
                   </div>
                 </div>
 
-                {/* 2. Mô tả chi tiết của khách hàng */}
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-xs text-foreground block">
-                    Nội dung mô tả từ khách hàng:
-                  </label>
-                  <div className="p-3 bg-card border rounded-lg text-xs leading-relaxed text-foreground italic">
-                    &ldquo;{selectedReport.description}&rdquo;
-                  </div>
+                <div className="p-3 bg-card border rounded-lg italic">
+                  &ldquo;{selectedReport.description}&rdquo;
                 </div>
 
-                {/* 3. Bằng chứng đính kèm */}
                 {Array.isArray(selectedReport.evidenceUrls) && selectedReport.evidenceUrls.length > 0 && (
-                  <div className="space-y-1.5">
-                    <label className="font-semibold text-xs text-foreground block">
-                      Bằng chứng hình ảnh / hóa đơn ({selectedReport.evidenceUrls.length}):
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                      {selectedReport.evidenceUrls.map((url, i) => (
-                        <a
-                          key={i}
-                          href={url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-muted hover:bg-muted/80 rounded-md text-xs font-medium border"
-                        >
-                          <FileText className="size-3.5 text-muted-foreground" />
-                          <span>Ảnh bằng chứng #{i + 1}</span>
-                          <ExternalLink className="size-3 text-muted-foreground ml-0.5" />
-                        </a>
-                      ))}
-                    </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {selectedReport.evidenceUrls.map((url, i) => (
+                      <a
+                        key={i}
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="grid gap-1.5 rounded-lg border p-1.5 hover:bg-muted/50"
+                      >
+                        <ManagementThumbnail
+                          src={url}
+                          className="aspect-[4/3] h-auto w-full"
+                          fallback={<FileText className="size-6" />}
+                        />
+                        <span className="flex items-center justify-between gap-1 px-1 text-[11px] font-medium">
+                          Bằng chứng {i + 1}
+                          <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
+                        </span>
+                      </a>
+                    ))}
                   </div>
                 )}
 
-                {/* 4. Form Quyết Định Của Admin */}
-                <div className="border-t pt-4 space-y-3.5">
-                  <h4 className="font-bold text-xs uppercase tracking-wider text-muted-foreground">
-                    Quyết định xử lý của Ban Quản Trị
-                  </h4>
+                <div className="border-t pt-4 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Trạng thái cập nhật *</label>
+                      <Select
+                        value={newStatus}
+                        onValueChange={(val) => setNewStatus(val as SafetyReportStatus)}
+                      >
+                        <SelectTrigger className="w-full text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {!isSelectedConcluded && (
+                            <SelectItem value="REVIEWING">Đang thẩm định (REVIEWING)</SelectItem>
+                          )}
+                          <SelectItem value="RESOLVED">Đã giải quyết (RESOLVED)</SelectItem>
+                          <SelectItem value="REJECTED">Đã bác bỏ (REJECTED)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">
-                      Trạng thái cập nhật <span className="text-destructive">*</span>
-                    </label>
-                    <Select
-                      value={newStatus}
-                      onValueChange={(val) => setNewStatus(val as SafetyReportStatus)}
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="REVIEWING">Đang thẩm định & làm việc với quán</SelectItem>
-                        <SelectItem value="RESOLVED">Đã giải quyết & thông báo khách</SelectItem>
-                        <SelectItem value="REJECTED">Bác bỏ khiếu nại (Không đủ căn cứ)</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <div>
+                      <label className="block font-semibold mb-1">Biện pháp tạm thời trước kết luận</label>
+                      <Select
+                        value={temporaryMeasure}
+                        onValueChange={(val) => setTemporaryMeasure(val as any)}
+                      >
+                        <SelectTrigger className="w-full text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="NONE">Chưa áp dụng biện pháp tạm</SelectItem>
+                          <SelectItem value="HIDE_LISTING_TEMP">Ngừng bán tạm thời lô (ATTP)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold mb-1">
-                      Kết luận & Giải pháp gửi khách hàng (Thông báo in-app)
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={resolutionText}
-                      onChange={(e) => setResolutionText(e.target.value)}
-                      placeholder="Ví dụ: Đã thẩm tra đối tác, ghi nhận lỗi bảo quản và hoàn tiền 100% qua ví FoodSaver..."
-                      className="w-full p-2.5 rounded-md border text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary leading-relaxed"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">
-                      Ghi chú nội bộ Admin (Chỉ BQT xem)
+                    <label className="block font-semibold mb-1">
+                      Nội dung trả khách hàng {(newStatus === "RESOLVED" || newStatus === "REJECTED") ? "*" : ""}
                     </label>
                     <textarea
                       rows={2}
-                      value={adminNotesText}
-                      onChange={(e) => setAdminNotesText(e.target.value)}
-                      placeholder="Ghi chú cảnh cáo đối tác, lịch sử vi phạm..."
-                      className="w-full p-2.5 rounded-md border text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary leading-relaxed"
+                      value={customerMessage}
+                      onChange={(e) => setCustomerMessage(e.target.value)}
+                      placeholder="Chỉ ghi 'đã hoàn tiền' khi hệ thống đã đối chiếu có giao dịch hoàn tiền tương ứng..."
+                      className="w-full p-2 rounded-md border text-xs bg-background"
                     />
                   </div>
 
-                  {/* Listing Sanction Action */}
-                  <div className="p-3 bg-destructive/5 rounded-lg border border-destructive/20 flex items-center justify-between">
+                  <div>
+                    <label className="block font-semibold mb-1">
+                      Nội dung quán cần biết (tách biệt, không lộ PII khách)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={partnerNotice}
+                      onChange={(e) => setPartnerNotice(e.target.value)}
+                      placeholder="Yêu cầu quán kiểm tra quy trình bảo quản hoặc giải trình lô hàng..."
+                      className="w-full p-2 rounded-md border text-xs bg-background"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">Ghi chú nội bộ Admin</label>
+                    <textarea
+                      rows={2}
+                      value={internalNotes}
+                      onChange={(e) => setInternalNotes(e.target.value)}
+                      placeholder="Ghi chú nội bộ BQT..."
+                      className="w-full p-2 rounded-md border text-xs bg-background"
+                    />
+                  </div>
+
+                  <div className="p-3 bg-destructive/5 rounded-lg border border-destructive/20 flex items-center justify-between gap-3">
                     <div>
-                      <strong className="text-xs text-destructive block">
-                        Can thiệp danh mục món ăn
-                      </strong>
+                      <strong className="text-destructive block">Tác động lên lô món ăn</strong>
                       <span className="text-[11px] text-muted-foreground">
-                        Tạm ẩn món ăn này (UNAVAILABLE) khỏi chợ cứu trợ để ngăn ngừa rủi ro tiếp tục phát sinh.
+                        Gỡ đình chỉ ATTP chỉ có hiệu lực khi toàn bộ sự cố khác của cùng lô đã kết thúc.
                       </span>
                     </div>
-                    <Select
-                      value={actionOnListing}
-                      onValueChange={(val) => setActionOnListing(val as "HIDE_LISTING" | "KEEP")}
-                    >
-                      <SelectTrigger className="w-[140px] text-xs">
+                    <Select value={actionOnListing} onValueChange={(val) => setActionOnListing(val as any)}>
+                      <SelectTrigger className="w-[180px] text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="KEEP">Giữ nguyên</SelectItem>
-                        <SelectItem value="HIDE_LISTING">Tạm ẩn món</SelectItem>
+                        <SelectItem value="KEEP">Giữ nguyên trạng thái lô</SelectItem>
+                        <SelectItem value="HIDE_LISTING">Đình chỉ ATTP lô</SelectItem>
+                        <SelectItem value="RELEASE_SAFETY_SUSPENSION">Gỡ đình chỉ ATTP (nếu hết vụ)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -514,24 +575,21 @@ export default function AdminSafetyReportsPage() {
               </div>
 
               <DialogFooter className="mt-4 gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setIsDialogOpen(false)}
-                >
-                  Đóng
-                </Button>
-                <Button
-                  onClick={handleSaveResolution}
-                  disabled={isUpdating}
-                >
+                <Button variant="outline" onClick={() => setIsDialogOpen(false)}>Đóng</Button>
+                <Button onClick={handleSaveResolution} disabled={isUpdating}>
                   {isUpdating ? <Loader2 className="size-4 animate-spin mr-1.5" /> : null}
-                  Lưu quyết định & Gửi thông báo
+                  Lưu quyết định &amp; Gửi thông báo
                 </Button>
               </DialogFooter>
             </>
           )}
         </DialogContent>
       </Dialog>
+
+      <AdminOrderTimelineDialog
+        orderIdOrNumber={timelineOrder}
+        onClose={() => setTimelineOrder(null)}
+      />
     </div>
   );
 }

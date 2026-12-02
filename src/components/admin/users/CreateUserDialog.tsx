@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { UserRole, UserStatus, CreateUserPayload } from "@/types/admin";
+import { UserRole, CreateUserPayload } from "@/types/admin";
 import {
   Dialog,
   DialogContent,
@@ -26,6 +26,7 @@ interface CreateUserDialogProps {
   onOpenChange: (open: boolean) => void;
   onSubmit: (payload: CreateUserPayload) => Promise<void>;
   isLoading: boolean;
+  canManageAdmins: boolean;
 }
 
 export function CreateUserDialog({
@@ -33,6 +34,7 @@ export function CreateUserDialog({
   onOpenChange,
   onSubmit,
   isLoading,
+  canManageAdmins,
 }: CreateUserDialogProps) {
   const [form, setForm] = useState<CreateUserPayload>({
     fullName: "",
@@ -42,6 +44,7 @@ export function CreateUserDialog({
     address: "",
     role: "USER",
     status: "ACTIVE",
+    reason: "",
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -61,10 +64,11 @@ export function CreateUserDialog({
         address: "",
         role: "USER",
         status: "ACTIVE",
+        reason: "",
       });
       onOpenChange(false);
     } catch {
-      // Error handled by caller
+      // Handled by caller
     }
   };
 
@@ -73,9 +77,11 @@ export function CreateUserDialog({
       <DialogContent className="max-w-md">
         <form onSubmit={handleSubmit} className="space-y-4">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold">Thêm Người Dùng Mới</DialogTitle>
+            <DialogTitle className="text-base font-bold">Thêm tài khoản mới</DialogTitle>
             <DialogDescription className="text-xs">
-              Tạo tài khoản khách hàng hoặc đối tác mới trên hệ thống FoodSaver.
+              {canManageAdmins
+                ? "SYS_ADMIN có thể tạo tài khoản người dùng hoặc quản trị viên."
+                : "Vai trò ADMIN chỉ tạo tài khoản USER; quyền bán hàng được cấp qua quy trình duyệt hồ sơ quán."}
             </DialogDescription>
           </DialogHeader>
 
@@ -135,9 +141,13 @@ export function CreateUserDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="USER">Khách hàng (USER)</SelectItem>
-                    <SelectItem value="PARTNER">Đối tác (PARTNER)</SelectItem>
-                    <SelectItem value="ADMIN">Quản trị viên (ADMIN)</SelectItem>
+                    <SelectItem value="USER">Người dùng (USER)</SelectItem>
+                    {canManageAdmins && (
+                      <>
+                        <SelectItem value="ADMIN">Vận hành (ADMIN)</SelectItem>
+                        <SelectItem value="SYS_ADMIN">Hệ thống (SYS_ADMIN)</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -155,20 +165,10 @@ export function CreateUserDialog({
           </div>
 
           <DialogFooter className="pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
               Hủy
             </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={isLoading}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold"
-            >
+            <Button type="submit" size="sm" disabled={isLoading}>
               {isLoading ? "Đang tạo..." : "Xác nhận tạo"}
             </Button>
           </DialogFooter>

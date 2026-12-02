@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
-import { AdminPageHeader, AdminEmptyState, AdminStatCard } from "@/components/admin";
+import React, { useEffect, useState } from "react";
+import { AdminPageHeader, AdminEmptyState, AdminStatCard, AdminOrderTimelineDialog } from "@/components/admin";
 import { Card, CardContent } from "@/components/admin/ui/card";
+import { BankIdentity } from "@/components/common/BankIdentity";
+import { findBankBrand } from "@/lib/banks";
 import {
   Table,
   TableHeader,
@@ -31,7 +33,9 @@ import {
 } from "@/components/admin/ui/dialog";
 import {
   useGetAdminPayoutsQuery,
+  useLazyGetAdminPayoutByIdQuery,
   useProcessPayoutMutation,
+  useReconcilePayoutMutation,
   useCompletePayoutMutation,
   useRejectPayoutMutation,
   AdminPayoutItem,
@@ -42,7 +46,6 @@ import {
   Banknote,
   Clock,
   CheckCircle2,
-  XCircle,
   ArrowRightCircle,
   Loader2,
   Search,
@@ -51,11 +54,13 @@ import {
   AlertTriangle,
   FileCheck2,
   QrCode,
+  ShieldAlert,
 } from "lucide-react";
 
 const STATUS_LABELS: Record<PayoutStatus, string> = {
   REQUESTED: "Chờ xử lý",
-  PROCESSING: "Đang chuyển khoản",
+  PROCESSING: "Đang xử lý chi",
+  RECONCILING: "Đang đối soát NH",
   COMPLETED: "Đã hoàn tất",
   REJECTED: "Đã từ chối",
 };
@@ -65,51 +70,77 @@ export default function AdminPayoutsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
 
-  // Dialog States
   const [completeTarget, setCompleteTarget] = useState<AdminPayoutItem | null>(null);
   const [bankRefCode, setBankRefCode] = useState("");
-  const [showPayoutQr, setShowPayoutQr] = useState(true);
+  const [transferEvidence, setTransferEvidence] = useState("");
+  const [showPayoutQr, setShowPayoutQr] = useState(false);
+  const payoutBank = findBankBrand(completeTarget?.bankName);
+
+  const [reconcileTarget, setReconcileTarget] = useState<AdminPayoutItem | null>(null);
+  const [reconcileNote, setReconcileNote] = useState("");
+  const [reconcileRefCode, setReconcileRefCode] = useState("");
 
   const [rejectTarget, setRejectTarget] = useState<AdminPayoutItem | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
 
-  const [detailTarget, setDetailTarget] = useState<AdminPayoutItem | null>(null);
+  const [detailData, setDetailData] = useState<AdminPayoutItem | null>(null);
+  const [timelineOrder, setTimelineOrder] = useState<string | null>(null);
 
-  // Queries & Mutations
-  const { data, isLoading, isFetching, refetch } = useGetAdminPayoutsQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useGetAdminPayoutsQuery({
     status: selectedStatus,
     search: searchQuery,
     page,
     limit: 15,
   });
 
+  const [fetchPayoutDetail, { isLoading: isLoadingDetail }] = useLazyGetAdminPayoutByIdQuery();
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("payoutId");
+    if (!id) return;
+    let active = true;
+    fetchPayoutDetail(id).unwrap().then((payout) => { if (active) setDetailData(payout); })
+      .catch(() => { if (active) toast.error("Không mở được yêu cầu rút tiền."); });
+    return () => { active = false; };
+  }, [fetchPayoutDetail]);
   const [processPayout, { isLoading: isProcessing }] = useProcessPayoutMutation();
+  const [reconcilePayout, { isLoading: isReconciling }] = useReconcilePayoutMutation();
   const [completePayout, { isLoading: isCompleting }] = useCompletePayoutMutation();
   const [rejectPayout, { isLoading: isRejecting }] = useRejectPayoutMutation();
 
   const payouts = data?.payouts || [];
   const meta = data?.meta || { total: 0, page: 1, limit: 15, totalPages: 1 };
+  const stats = meta.stats || { total: meta.total, requested: 0, processing: 0, reconciling: 0, completed: 0, rejected: 0 };
 
-  // Calculate quick stats
-  const totalCount = meta.total;
-  const requestedCount = payouts.filter((p) => p.status === "REQUESTED").length;
-  const processingCount = payouts.filter((p) => p.status === "PROCESSING").length;
-  const completedCount = payouts.filter((p) => p.status === "COMPLETED").length;
-
-  const handleProcess = async (payout: AdminPayoutItem) => {
+  const handleViewDetail = async (payout: AdminPayoutItem) => {
     try {
-      await processPayout(payout.id).unwrap();
-      toast.success(`Yêu cầu #${payout.payoutNumber} đã chuyển sang trạng thái Đang xử lý`);
-      refetch();
+      const full = await fetchPayoutDetail(payout.id).unwrap();
+      setDetailData(full);
     } catch (err: any) {
-      toast.error(err?.data?.message || "Không thể cập nhật trạng thái");
+      toast.error(err?.data?.message || "Không thể tải chi tiết yêu cầu rút tiền");
     }
   };
 
-  const handleOpenCompleteDialog = (payout: AdminPayoutItem) => {
-    setCompleteTarget(payout);
-    setBankRefCode("");
-    setShowPayoutQr(true);
+  const handleProcess = async (payout: AdminPayoutItem) => {
+    try {
+      await processPayout({ id: payout.id, expectedVersion: payout.version }).unwrap();
+      toast.success(`Yêu cầu #${payout.payoutNumber} đã chuyển sang Đang xử lý (PROCESSING)`);
+      refetch();
+    } catch (err: any) {
+      toast.error(err?.data?.message || "Không thể tiếp nhận xử lý");
+      if (err?.status === 409) refetch();
+    }
+  };
+
+  const handleOpenCompleteDialog = async (payout: AdminPayoutItem) => {
+    try {
+      const full = await fetchPayoutDetail(payout.id).unwrap();
+      setCompleteTarget(full);
+      setBankRefCode(full.bankReferenceCode || "");
+      setTransferEvidence(full.transferEvidence || "");
+      setShowPayoutQr(false);
+    } catch (err: any) {
+      toast.error(err?.data?.message || "Không thể tải thông tin tài khoản nhận tiền");
+    }
   };
 
   const handleConfirmComplete = async () => {
@@ -123,21 +154,39 @@ export default function AdminPayoutsPage() {
       await completePayout({
         id: completeTarget.id,
         bankReferenceCode: bankRefCode.trim(),
+        transferEvidence: transferEvidence.trim() || undefined,
+        expectedVersion: completeTarget.version,
       }).unwrap();
 
-      toast.success(
-        `Hoàn tất chi trả ${completeTarget.amount.toLocaleString("vi-VN")}đ cho quán ${completeTarget.partner?.businessName || ""}`
-      );
+      toast.success(`Hoàn tất chi trả #${completeTarget.payoutNumber} (${completeTarget.amount.toLocaleString("vi-VN")}đ)`);
       setCompleteTarget(null);
       refetch();
     } catch (err: any) {
       toast.error(err?.data?.message || "Thao tác hoàn tất rút tiền thất bại");
+      if (err?.status === 409) refetch();
     }
   };
 
-  const handleOpenRejectDialog = (payout: AdminPayoutItem) => {
-    setRejectTarget(payout);
-    setRejectionReason("");
+  const handleConfirmReconcile = async () => {
+    if (!reconcileTarget) return;
+    if (!reconcileNote.trim()) {
+      toast.error("Vui lòng ghi rõ lý do giữ trạng thái đang đối soát");
+      return;
+    }
+    try {
+      await reconcilePayout({
+        id: reconcileTarget.id,
+        reconcileNote: reconcileNote.trim(),
+        bankReferenceCode: reconcileRefCode.trim() || undefined,
+        expectedVersion: reconcileTarget.version,
+      }).unwrap();
+      toast.warning(`Đã khóa #${reconcileTarget.payoutNumber} ở Đang đối soát ngân hàng.`);
+      setReconcileTarget(null);
+      refetch();
+    } catch (err: any) {
+      toast.error(err?.data?.message || "Không thể chuyển sang đang đối soát");
+      if (err?.status === 409) refetch();
+    }
   };
 
   const handleConfirmReject = async () => {
@@ -151,15 +200,17 @@ export default function AdminPayoutsPage() {
       await rejectPayout({
         id: rejectTarget.id,
         rejectionReason: rejectionReason.trim(),
+        expectedVersion: rejectTarget.version,
       }).unwrap();
 
       toast.success(
-        `Đã từ chối yêu cầu #${rejectTarget.payoutNumber}. Toàn bộ số tiền ${rejectTarget.amount.toLocaleString("vi-VN")}đ đã được hoàn trả về ví đối tác.`
+        `Đã từ chối #${rejectTarget.payoutNumber} và hoàn ${rejectTarget.amount.toLocaleString("vi-VN")}đ về ví khả dụng.`
       );
       setRejectTarget(null);
       refetch();
     } catch (err: any) {
       toast.error(err?.data?.message || "Không thể từ chối yêu cầu rút tiền");
+      if (err?.status === 409) refetch();
     }
   };
 
@@ -167,45 +218,50 @@ export default function AdminPayoutsPage() {
     <div className="flex-1 space-y-6 p-4 md:p-6">
       <AdminPageHeader
         title="Quản lý đối soát & Duyệt rút tiền F&B"
-        description="Thẩm định yêu cầu rút tiền của đối tác, đối soát số dư khả dụng và chi trả chuyển khoản ngân hàng minh bạch."
+        description="Che bớt số tài khoản trên danh sách, bắt buộc tiếp nhận xử lý trước khi chi và khóa an toàn khi đang đối soát ngân hàng."
       />
 
-      {/* Stats Overview */}
+      {isError && (
+        <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/5 text-xs text-destructive">
+          Không thể tải danh sách yêu cầu rút tiền.
+        </div>
+      )}
+
+      {/* Global Stats Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <AdminStatCard
-          title="Tổng yêu cầu rút tiền"
-          value={totalCount}
+          title="Tổng yêu cầu toàn hệ thống"
+          value={stats.total}
           icon={<Banknote className="size-5" />}
           iconClassName="bg-primary/10 text-primary"
-          description="Toàn bộ yêu cầu rút tiền của đối tác"
+          description={`${stats.rejected} yêu cầu đã từ chối`}
         />
         <AdminStatCard
-          title="Chờ tiếp nhận xử lý"
-          value={requestedCount}
+          title="Chờ tiếp nhận (REQUESTED)"
+          value={stats.requested}
           icon={<Clock className="size-5" />}
           iconClassName="bg-amber-500/10 text-amber-600"
-          description="Cần kiểm tra và chuyển khoản"
+          description="Cần Admin nhận xử lý trước khi chi"
         />
         <AdminStatCard
-          title="Đang chuyển khoản"
-          value={processingCount}
+          title="Đang xử lý / Đối soát"
+          value={stats.processing + stats.reconciling}
           icon={<ArrowRightCircle className="size-5" />}
           iconClassName="bg-sky-500/10 text-sky-600"
-          description="Đang thực hiện lệnh ngân hàng"
+          description={`${stats.processing} xử lý • ${stats.reconciling} đối soát NH`}
         />
         <AdminStatCard
-          title="Đã chi trả thành công"
-          value={completedCount}
+          title="Đã chi trả (COMPLETED)"
+          value={stats.completed}
           icon={<CheckCircle2 className="size-5" />}
           iconClassName="bg-emerald-500/10 text-emerald-600"
-          description="Đã hạch toán và ghi nhận mã GD"
+          description="Đã hạch toán sổ cái & ghi mã GD"
         />
       </div>
 
       {/* Filter & Search Toolbar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 flex-1 max-w-2xl">
-          {/* Status Filter */}
           <Select
             value={selectedStatus}
             onValueChange={(val) => {
@@ -213,47 +269,41 @@ export default function AdminPayoutsPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Lọc theo trạng thái" />
+            <SelectTrigger className="w-[190px] text-xs">
+              <SelectValue placeholder="Trạng thái" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Tất cả trạng thái</SelectItem>
               <SelectItem value="REQUESTED">Chờ xử lý</SelectItem>
-              <SelectItem value="PROCESSING">Đang chuyển khoản</SelectItem>
+              <SelectItem value="PROCESSING">Đang xử lý chi</SelectItem>
+              <SelectItem value="RECONCILING">Đang đối soát NH</SelectItem>
               <SelectItem value="COMPLETED">Đã hoàn tất</SelectItem>
               <SelectItem value="REJECTED">Đã từ chối</SelectItem>
             </SelectContent>
           </Select>
 
-          {/* Search Input */}
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Tìm theo mã GD, tên quán, số TK..."
+              placeholder="Tìm mã PO..., tên quán, mã GD..."
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              className="pl-8"
+              className="pl-8 text-xs"
             />
           </div>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => refetch()}
-          disabled={isFetching}
-          className="shrink-0"
-        >
+        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching} className="text-xs">
           {isFetching ? <Loader2 className="size-4 animate-spin mr-1.5" /> : null}
           Làm mới dữ liệu
         </Button>
       </div>
 
-      {/* Payouts Table Card */}
+      {/* Table */}
       <Card>
         <CardContent className="p-0">
           {isLoading ? (
@@ -263,23 +313,19 @@ export default function AdminPayoutsPage() {
             </div>
           ) : payouts.length === 0 ? (
             <div className="p-8">
-              <AdminEmptyState
-                title="Không có yêu cầu rút tiền nào"
-                description="Không tìm thấy yêu cầu rút tiền nào phù hợp với bộ lọc hiện tại."
-              />
+              <AdminEmptyState title="Không có yêu cầu rút tiền nào" description="Không tìm thấy bản ghi khớp bộ lọc." />
             </div>
           ) : (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[120px]">Mã yêu cầu</TableHead>
-                    <TableHead>Đối tác F&B</TableHead>
+                    <TableHead>Mã yêu cầu</TableHead>
+                    <TableHead>Đối tác F&amp;B</TableHead>
                     <TableHead>Số tiền rút</TableHead>
-                    <TableHead>Tài khoản nhận tiền</TableHead>
+                    <TableHead>Tài khoản (đã che)</TableHead>
                     <TableHead>Trạng thái</TableHead>
                     <TableHead>Mã GD Ngân hàng</TableHead>
-                    <TableHead>Thời gian gửi</TableHead>
                     <TableHead className="text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -288,27 +334,23 @@ export default function AdminPayoutsPage() {
                     <TableRow key={payout.id}>
                       <TableCell className="font-mono font-bold text-xs">
                         #{payout.payoutNumber}
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-foreground text-sm flex items-center gap-1.5">
-                          <Building2 className="size-3.5 text-muted-foreground shrink-0" />
-                          <span>{payout.partner?.businessName || "Đối tác F&B"}</span>
-                        </div>
-                        <div className="text-xs text-muted-foreground pl-5">
-                          {payout.partner?.phone || payout.partner?.user?.email || ""}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <span className="font-bold text-sm text-foreground">
-                          {payout.amount.toLocaleString("vi-VN")}đ
+                        <span className="block text-[10px] font-normal text-muted-foreground">
+                          {new Date(payout.createdAt).toLocaleDateString("vi-VN")}
                         </span>
                       </TableCell>
                       <TableCell>
-                        <div className="text-xs font-medium text-foreground">
-                          {payout.bankName || "Ngân hàng"}
+                        <div className="font-medium text-foreground text-xs flex items-center gap-1.5">
+                          <Building2 className="size-3.5 text-muted-foreground shrink-0" />
+                          <span>{payout.partner?.businessName || "Đối tác F&B"}</span>
                         </div>
-                        <div className="text-xs font-mono text-muted-foreground">
-                          {payout.bankAccountNo} • {payout.bankAccountName}
+                      </TableCell>
+                      <TableCell className="font-bold text-sm">
+                        {payout.amount.toLocaleString("vi-VN")}đ
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        <BankIdentity bank={payout.bankName} />
+                        <div className="font-mono text-muted-foreground">
+                          {payout.bankAccountNoMasked || payout.bankAccountNo} • {payout.bankAccountName}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -316,59 +358,48 @@ export default function AdminPayoutsPage() {
                           variant={
                             payout.status === "COMPLETED"
                               ? "default"
-                              : payout.status === "REQUESTED"
-                              ? "secondary"
-                              : payout.status === "PROCESSING"
-                              ? "outline"
-                              : "destructive"
+                              : payout.status === "RECONCILING" || payout.status === "REJECTED"
+                              ? "destructive"
+                              : "secondary"
                           }
-                          className="text-xs"
+                          className="text-[10px]"
                         >
                           {STATUS_LABELS[payout.status] || payout.status}
                         </Badge>
                       </TableCell>
-                      <TableCell>
-                        {payout.bankReferenceCode ? (
-                          <span className="font-mono text-xs font-semibold text-foreground bg-muted px-2 py-0.5 rounded">
-                            {payout.bankReferenceCode}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {new Date(payout.createdAt).toLocaleDateString("vi-VN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          day: "2-digit",
-                          month: "2-digit",
-                        })}
+                      <TableCell className="font-mono text-xs">
+                        {payout.bankReferenceCode || "—"}
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={isLoadingDetail}
+                            onClick={() => handleViewDetail(payout)}
+                            className="text-xs h-8"
+                          >
+                            Chi tiết
+                          </Button>
+
                           {payout.status === "REQUESTED" && (
                             <>
                               <Button
-                                variant="outline"
+                                variant="default"
                                 size="sm"
                                 onClick={() => handleProcess(payout)}
                                 disabled={isProcessing}
                                 className="text-xs h-8"
                               >
-                                Tiếp nhận
-                              </Button>
-                              <Button
-                                variant="default"
-                                size="sm"
-                                onClick={() => handleOpenCompleteDialog(payout)}
-                                className="text-xs h-8"
-                              >
-                                Hoàn tất
+                                Nhận xử lý
                               </Button>
                               <Button
                                 variant="destructive"
                                 size="sm"
-                                onClick={() => handleOpenRejectDialog(payout)}
+                                onClick={() => {
+                                  setRejectTarget(payout);
+                                  setRejectionReason("");
+                                }}
                                 className="text-xs h-8"
                               >
                                 Từ chối
@@ -384,12 +415,27 @@ export default function AdminPayoutsPage() {
                                 onClick={() => handleOpenCompleteDialog(payout)}
                                 className="text-xs h-8"
                               >
-                                Xác nhận chuyển tiền
+                                Xác nhận đã chi
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setReconcileTarget(payout);
+                                  setReconcileNote("");
+                                  setReconcileRefCode("");
+                                }}
+                                className="text-xs h-8"
+                              >
+                                Đang đối soát
                               </Button>
                               <Button
                                 variant="destructive"
                                 size="sm"
-                                onClick={() => handleOpenRejectDialog(payout)}
+                                onClick={() => {
+                                  setRejectTarget(payout);
+                                  setRejectionReason("");
+                                }}
                                 className="text-xs h-8"
                               >
                                 Từ chối
@@ -397,14 +443,14 @@ export default function AdminPayoutsPage() {
                             </>
                           )}
 
-                          {(payout.status === "COMPLETED" || payout.status === "REJECTED") && (
+                          {payout.status === "RECONCILING" && (
                             <Button
-                              variant="secondary"
+                              variant="default"
                               size="sm"
-                              onClick={() => setDetailTarget(payout)}
+                              onClick={() => handleOpenCompleteDialog(payout)}
                               className="text-xs h-8"
                             >
-                              Chi tiết
+                              Xác nhận hoàn tất
                             </Button>
                           )}
                         </div>
@@ -418,131 +464,108 @@ export default function AdminPayoutsPage() {
         </CardContent>
       </Card>
 
-      {/* Pagination */}
       {meta.totalPages > 1 && (
         <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>
-            Trang {meta.page} / {meta.totalPages} (Tổng cộng {meta.total} yêu cầu)
-          </span>
+          <span>Trang {meta.page} / {meta.totalPages} (Tổng {meta.total} yêu cầu)</span>
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={meta.page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
+            <Button variant="outline" size="sm" disabled={meta.page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
               Trang trước
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={meta.page >= meta.totalPages}
-              onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
-            >
+            <Button variant="outline" size="sm" disabled={meta.page >= meta.totalPages} onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}>
               Trang sau
             </Button>
           </div>
         </div>
       )}
 
-      {/* Dialog 1: Xác nhận hoàn tất chuyển khoản (Complete Payout) */}
+      {/* Dialog Complete Payout */}
       <Dialog open={!!completeTarget} onOpenChange={(open) => !open && setCompleteTarget(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           {completeTarget && (
             <>
               <DialogHeader>
-                <div className="flex items-center gap-2">
-                  <FileCheck2 className="size-5 text-primary" />
-                  <DialogTitle>Xác nhận chuyển khoản ngân hàng</DialogTitle>
-                </div>
-                <DialogDescription>
-                  Nhập mã tham chiếu ủy nhiệm chi / giao dịch ngân hàng để hoàn tất quyết toán.
+                <DialogTitle className="flex items-center gap-2 text-base">
+                  <FileCheck2 className="size-4 text-primary" />
+                  Xác nhận chi trả #{completeTarget.payoutNumber}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  Bắt buộc có mã tham chiếu ngân hàng và căn cứ chuyển khoản trước khi kết toán sổ cái.
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="space-y-4 text-xs">
-                {/* Beneficiary Info */}
-                <div className="p-3.5 bg-muted/50 rounded-lg border space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="text-muted-foreground">Đối tác thụ hưởng:</span>
-                    <strong className="text-foreground">{completeTarget.partner?.businessName}</strong>
+              <div className="space-y-3 text-xs">
+                <div className="p-3 bg-muted/40 rounded-lg border space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Bên nhận:</span>
+                    <strong>{completeTarget.partner?.businessName}</strong>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-muted-foreground">Số tiền chi trả:</span>
-                    <strong className="text-sm font-bold text-primary">
-                      {completeTarget.amount.toLocaleString("vi-VN")}đ
-                    </strong>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Số tiền chi:</span>
+                    <strong className="text-sm text-primary">{completeTarget.amount.toLocaleString("vi-VN")}đ</strong>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-muted-foreground">Ngân hàng:</span>
-                    <span className="font-medium text-foreground">{completeTarget.bankName}</span>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Ngân hàng / STK:</span>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <BankIdentity bank={completeTarget.bankName} />
+                      <strong className="font-mono">{completeTarget.bankAccountNo}</strong>
+                    </div>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-muted-foreground">Số tài khoản:</span>
-                    <span className="font-mono font-bold text-foreground">{completeTarget.bankAccountNo}</span>
-                  </div>
-                  <div className="flex justify-between items-center">
+                  <div className="flex justify-between">
                     <span className="text-muted-foreground">Chủ tài khoản:</span>
-                    <span className="font-semibold text-foreground">{completeTarget.bankAccountName}</span>
+                    <strong>{completeTarget.bankAccountName}</strong>
                   </div>
                 </div>
-                  {/* VietQR Quick Transfer for Admin */}
-                  <div className="p-3 bg-muted/40 rounded-xl border space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-foreground flex items-center gap-1.5">
-                        <QrCode className="size-4 text-primary" />
-                        Mã VietQR chuyển tiền cho quán
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setShowPayoutQr((prev) => !prev)}
-                        className="h-6 px-2 text-[10px]"
-                      >
-                        {showPayoutQr ? "Ẩn mã QR" : "Hiện mã QR"}
-                      </Button>
-                    </div>
 
-                    {showPayoutQr && (
-                      <div className="pt-2 text-center space-y-1.5 bg-white p-3 rounded-xl border border-dashed border-primary/30">
-                        <img
-                          src={`https://img.vietqr.io/image/${(completeTarget.bankName || "bidv").toLowerCase().replace(/[^a-z0-9]/g, "")}-${completeTarget.bankAccountNo}-compact2.png?amount=${completeTarget.amount}&addInfo=RUT%20TIEN%20FS%20${completeTarget.id.slice(0, 8).toUpperCase()}&accountName=${encodeURIComponent(completeTarget.bankAccountName || "")}`}
-                          alt="VietQR Chuyển Tiền"
-                          className="size-44 mx-auto object-contain rounded-lg border p-1"
-                        />
-                        <p className="text-[10px] text-muted-foreground">
-                          Mở App BIDV quét mã trên để chuyển tiền tự động đúng số tiền và nội dung.
-                        </p>
-                      </div>
-                    )}
+                <div className="p-2.5 bg-muted/30 rounded-lg border space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold flex items-center gap-1">
+                      <QrCode className="size-3.5 text-primary" />
+                      QR hỗ trợ lập lệnh chuyển khoản
+                    </span>
+                    <Button type="button" variant="ghost" size="sm" className="h-6 text-[11px]" disabled={!payoutBank || !completeTarget.bankAccountNo} onClick={() => setShowPayoutQr((p) => !p)}>
+                      {showPayoutQr ? "Ẩn QR" : "Hiện QR"}
+                    </Button>
                   </div>
+                  {!payoutBank && <p className="text-muted-foreground">Chưa nhận diện được ngân hàng để tạo QR.</p>}
+                  {showPayoutQr && payoutBank && completeTarget.bankAccountNo && (
+                    <div className="text-center bg-white p-2 rounded border">
+                      <img
+                        src={`https://img.vietqr.io/image/${payoutBank.bin}-${encodeURIComponent(completeTarget.bankAccountNo)}-compact2.png?amount=${completeTarget.amount}&addInfo=RUT%20TIEN%20FS%20${completeTarget.payoutNumber}&accountName=${encodeURIComponent(completeTarget.bankAccountName || "")}`}
+                        alt="VietQR hỗ trợ lập lệnh"
+                        className="size-40 mx-auto object-contain"
+                      />
+                      <span className="text-[10px] text-muted-foreground block mt-1">
+                        QR chỉ hỗ trợ lập lệnh; hoàn tất chỉ tính khi có mã tham chiếu ngân hàng.
+                      </span>
+                    </div>
+                  )}
+                </div>
 
-
-
-                {/* Bank Reference Code Input */}
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-foreground block">
-                    Mã giao dịch ngân hàng / Ủy nhiệm chi <span className="text-destructive">*</span>
-                  </label>
+                <div>
+                  <label className="font-semibold block mb-1">Mã tham chiếu ngân hàng *</label>
                   <Input
-                    placeholder="Ví dụ: FT2403982847291 hoặc VCB1827463"
                     value={bankRefCode}
                     onChange={(e) => setBankRefCode(e.target.value)}
+                    placeholder="Ví dụ: FT2403982847291"
                     className="font-mono text-xs uppercase"
                   />
-                  <p className="text-[11px] text-muted-foreground">
-                    Hệ thống sẽ ghi bút toán hoàn tất từ tài khoản trung gian Payout và gửi thông báo xác nhận đến đối tác.
-                  </p>
+                </div>
+
+                <div>
+                  <label className="font-semibold block mb-1">Căn cứ chuyển khoản / Ghi chú ủy nhiệm chi</label>
+                  <Input
+                    value={transferEvidence}
+                    onChange={(e) => setTransferEvidence(e.target.value)}
+                    placeholder="Bắt buộc nếu chưa có giao dịch khớp trong sổ ngân hàng"
+                    className="text-xs"
+                  />
                 </div>
               </div>
 
-              <DialogFooter className="gap-2 mt-2">
-                <Button variant="outline" onClick={() => setCompleteTarget(null)}>
-                  Hủy
-                </Button>
-                <Button onClick={handleConfirmComplete} disabled={isCompleting}>
-                  {isCompleting ? <Loader2 className="size-4 animate-spin mr-1.5" /> : null}
+              <DialogFooter>
+                <Button variant="outline" size="sm" onClick={() => setCompleteTarget(null)}>Hủy</Button>
+                <Button size="sm" disabled={isCompleting} onClick={handleConfirmComplete}>
+                  {isCompleting ? <Loader2 className="size-4 animate-spin mr-1" /> : null}
                   Xác nhận hoàn tất
                 </Button>
               </DialogFooter>
@@ -551,57 +574,79 @@ export default function AdminPayoutsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog 2: Từ chối yêu cầu rút tiền & Bút toán đảo (Reject Payout) */}
+      {/* Dialog Reconciling */}
+      <Dialog open={!!reconcileTarget} onOpenChange={(open) => !open && setReconcileTarget(null)}>
+        <DialogContent className="max-w-md">
+          {reconcileTarget && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-base">
+                  <ShieldAlert className="size-4 text-amber-600" />
+                  Giữ trạng thái Đang đối soát #{reconcileTarget.payoutNumber}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  Sử dụng khi ngân hàng đã trừ tiền nhưng trạng thái chưa rõ, ngăn chi lại hoặc hoàn tiền vào ví lần nữa.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="font-semibold block mb-1">Mã tham chiếu tạm thời (nếu có)</label>
+                  <Input value={reconcileRefCode} onChange={(e) => setReconcileRefCode(e.target.value)} className="font-mono text-xs" />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">Lý do &amp; Tình trạng đối soát *</label>
+                  <Input
+                    value={reconcileNote}
+                    onChange={(e) => setReconcileNote(e.target.value)}
+                    placeholder="Ví dụ: Ngân hàng báo trừ tiền nhưng chưa nhận mã xác nhận NAPAS..."
+                    className="text-xs"
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" size="sm" onClick={() => setReconcileTarget(null)}>Hủy</Button>
+                <Button variant="destructive" size="sm" disabled={isReconciling} onClick={handleConfirmReconcile}>
+                  Khóa ở Đang đối soát
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Reject */}
       <Dialog open={!!rejectTarget} onOpenChange={(open) => !open && setRejectTarget(null)}>
         <DialogContent className="max-w-md">
           {rejectTarget && (
             <>
               <DialogHeader>
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="size-5 text-destructive" />
-                  <DialogTitle className="text-destructive">Từ chối yêu cầu rút tiền</DialogTitle>
-                </div>
-                <DialogDescription>
-                  Yêu cầu rút tiền sẽ bị hủy. Số tiền sẽ được hoàn trả tự động về ví khả dụng của đối tác.
+                <DialogTitle className="flex items-center gap-2 text-destructive text-base">
+                  <AlertTriangle className="size-4" />
+                  Từ chối yêu cầu rút #{rejectTarget.payoutNumber}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  Chỉ thực hiện khi chưa chi tiền. Số tiền sẽ được hoàn về số dư khả dụng đúng một lần.
                 </DialogDescription>
               </DialogHeader>
-
-              <div className="space-y-4 text-xs">
-                {/* Warning Card */}
-                <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg space-y-1">
-                  <div className="font-bold text-destructive flex items-center gap-1.5">
-                    <CreditCard className="size-4" />
-                    Bút toán đảo (Reversal Ledger) tự động
-                  </div>
-                  <p className="text-muted-foreground leading-relaxed">
-                    Số tiền <strong className="text-foreground">{rejectTarget.amount.toLocaleString("vi-VN")}đ</strong>{" "}
-                    sẽ được cộng ngược lại vào số dư khả dụng (Available Balance) của quán{" "}
-                    <strong>{rejectTarget.partner?.businessName}</strong>.
-                  </p>
+              <div className="space-y-3 text-xs">
+                <div className="p-2.5 bg-destructive/10 border border-destructive/20 rounded-lg flex items-center gap-2">
+                  <CreditCard className="size-4 text-destructive shrink-0" />
+                  <span>Hoàn trả <strong>{rejectTarget.amount.toLocaleString("vi-VN")}đ</strong> về ví đối tác.</span>
                 </div>
-
-                {/* Reason Input */}
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-foreground block">
-                    Lý do từ chối gửi đối tác <span className="text-destructive">*</span>
-                  </label>
-                  <textarea
-                    rows={3}
-                    placeholder="Ví dụ: Thông tin số tài khoản và tên chủ thẻ ngân hàng không khớp nhau..."
+                <div>
+                  <label className="font-semibold block mb-1">Lý do từ chối *</label>
+                  <Input
                     value={rejectionReason}
                     onChange={(e) => setRejectionReason(e.target.value)}
-                    className="w-full p-2.5 rounded-md border text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary leading-relaxed"
+                    placeholder="Ví dụ: Tên chủ tài khoản không khớp hồ sơ..."
+                    className="text-xs"
                   />
                 </div>
               </div>
-
-              <DialogFooter className="gap-2 mt-2">
-                <Button variant="outline" onClick={() => setRejectTarget(null)}>
-                  Đóng
-                </Button>
-                <Button variant="destructive" onClick={handleConfirmReject} disabled={isRejecting}>
-                  {isRejecting ? <Loader2 className="size-4 animate-spin mr-1.5" /> : null}
-                  Từ chối & Hoàn tiền vào ví
+              <DialogFooter>
+                <Button variant="outline" size="sm" onClick={() => setRejectTarget(null)}>Đóng</Button>
+                <Button variant="destructive" size="sm" disabled={isRejecting} onClick={handleConfirmReject}>
+                  Xác nhận từ chối
                 </Button>
               </DialogFooter>
             </>
@@ -609,89 +654,86 @@ export default function AdminPayoutsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog 3: Chi tiết yêu cầu rút tiền đã xong / từ chối */}
-      <Dialog open={!!detailTarget} onOpenChange={(open) => !open && setDetailTarget(null)}>
-        <DialogContent className="max-w-md">
-          {detailTarget && (
+      {/* Dialog Chi tiết đầy đủ + Đơn liên quan của quán */}
+      <Dialog open={!!detailData} onOpenChange={(open) => !open && setDetailData(null)}>
+        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+          {detailData && (
             <>
               <DialogHeader>
-                <div className="flex items-center gap-2">
-                  <Banknote className="size-5 text-primary" />
-                  <DialogTitle>Chi tiết yêu cầu #{detailTarget.payoutNumber}</DialogTitle>
-                </div>
-                <DialogDescription>
-                  Thông tin lịch sử xử lý quyết toán chi trả cho đối tác.
+                <DialogTitle className="text-base">Chi tiết lệnh rút #{detailData.payoutNumber}</DialogTitle>
+                <DialogDescription className="text-xs">
+                  Thông tin đầy đủ cho quản trị viên được phép xem &amp; đơn hàng hoàn tất gần đây của quán.
                 </DialogDescription>
               </DialogHeader>
-
-              <div className="space-y-3 p-3.5 bg-muted/40 rounded-lg border text-xs">
-                <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Cửa hàng đối tác:</span>
-                  <strong className="text-foreground">{detailTarget.partner?.businessName}</strong>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Số tiền rút:</span>
-                  <strong className="text-base font-bold text-foreground">
-                    {detailTarget.amount.toLocaleString("vi-VN")}đ
-                  </strong>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Trạng thái:</span>
-                  <Badge
-                    variant={detailTarget.status === "COMPLETED" ? "default" : "destructive"}
-                    className="text-xs"
-                  >
-                    {STATUS_LABELS[detailTarget.status]}
-                  </Badge>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Ngân hàng thụ hưởng:</span>
-                  <span className="font-medium text-foreground">{detailTarget.bankName}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Số tài khoản:</span>
-                  <span className="font-mono font-bold text-foreground">{detailTarget.bankAccountNo}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Chủ tài khoản:</span>
-                  <span className="font-semibold text-foreground">{detailTarget.bankAccountName}</span>
-                </div>
-
-                {detailTarget.bankReferenceCode && (
-                  <div className="flex justify-between items-center pt-2 border-t">
-                    <span className="text-muted-foreground">Mã GD Ngân hàng:</span>
-                    <span className="font-mono font-bold text-foreground bg-muted px-2 py-0.5 rounded">
-                      {detailTarget.bankReferenceCode}
+              <div className="space-y-3 text-xs">
+                <div className="p-3 rounded-lg border bg-muted/30 space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Bên nhận:</span>
+                    <strong>{detailData.partner?.businessName}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Số tiền yêu cầu:</span>
+                    <strong className="text-sm">{detailData.amount.toLocaleString("vi-VN")}đ</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Tài khoản đầy đủ:</span>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <BankIdentity bank={detailData.bankName} />
+                      <strong className="font-mono">{detailData.bankAccountNo} ({detailData.bankAccountName})</strong>
+                    </div>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Số dư ví hiện tại:</span>
+                    <span>
+                      Khả dụng {(detailData.partner?.availableBalance ?? 0).toLocaleString("vi-VN")}đ • Chờ đối soát{" "}
+                      {(detailData.partner?.pendingBalance ?? 0).toLocaleString("vi-VN")}đ
                     </span>
                   </div>
-                )}
+                  {detailData.bankReferenceCode && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Mã tham chiếu NH:</span>
+                      <span className="font-mono font-bold">{detailData.bankReferenceCode}</span>
+                    </div>
+                  )}
+                  {detailData.reconcileNote && (
+                    <div className="text-amber-800">Ghi chú đối soát: {detailData.reconcileNote}</div>
+                  )}
+                  {detailData.rejectionReason && (
+                    <div className="text-destructive">Lý do từ chối: {detailData.rejectionReason}</div>
+                  )}
+                </div>
 
-                {detailTarget.rejectionReason && (
-                  <div className="pt-2 border-t space-y-1">
-                    <span className="text-destructive font-semibold block">Lý do từ chối:</span>
-                    <div className="p-2 bg-destructive/10 text-destructive rounded text-xs italic">
-                      &ldquo;{detailTarget.rejectionReason}&rdquo;
+                {(detailData.recentCompletedOrders?.length || 0) > 0 && (
+                  <div className="space-y-1">
+                    <h4 className="font-bold">Đơn hoàn tất gần đây của quán (bấm để xem sổ cái)</h4>
+                    <div className="border rounded-lg divide-y">
+                      {detailData.recentCompletedOrders!.map((o: any) => (
+                        <div key={o.id} className="p-2 flex items-center justify-between">
+                          <button
+                            type="button"
+                            onClick={() => setTimelineOrder(o.orderNumber)}
+                            className="font-mono text-primary hover:underline cursor-pointer"
+                          >
+                            #{o.orderNumber} ({o.paymentMethod})
+                          </button>
+                          <span>
+                            Hàng: {o.merchandiseTotal.toLocaleString("vi-VN")}đ • Phí: {o.serviceFee.toLocaleString("vi-VN")}đ
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
-
-                {detailTarget.processedAt && (
-                  <div className="flex justify-between items-center pt-2 border-t text-[11px] text-muted-foreground">
-                    <span>Thời gian hoàn tất xử lý:</span>
-                    <span>{new Date(detailTarget.processedAt).toLocaleString("vi-VN")}</span>
-                  </div>
-                )}
               </div>
-
-              <DialogFooter className="mt-2">
-                <Button variant="outline" onClick={() => setDetailTarget(null)}>
-                  Đóng
-                </Button>
+              <DialogFooter>
+                <Button variant="outline" size="sm" onClick={() => setDetailData(null)}>Đóng</Button>
               </DialogFooter>
             </>
           )}
         </DialogContent>
       </Dialog>
+
+      <AdminOrderTimelineDialog orderIdOrNumber={timelineOrder} onClose={() => setTimelineOrder(null)} />
     </div>
   );
 }

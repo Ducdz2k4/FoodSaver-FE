@@ -25,6 +25,8 @@ interface EditUserDialogProps {
   onClose: () => void;
   onSubmit: (payload: UpdateUserPayload) => Promise<void>;
   isLoading: boolean;
+  canManageAdmins: boolean;
+  currentActorId?: string;
 }
 
 export function EditUserDialog({
@@ -32,6 +34,8 @@ export function EditUserDialog({
   onClose,
   onSubmit,
   isLoading,
+  canManageAdmins,
+  currentActorId,
 }: EditUserDialogProps) {
   const [form, setForm] = useState({
     fullName: "",
@@ -40,6 +44,7 @@ export function EditUserDialog({
     bio: "",
     role: "USER" as UserRole,
     status: "ACTIVE" as UserStatus,
+    reason: "",
   });
 
   useEffect(() => {
@@ -51,19 +56,32 @@ export function EditUserDialog({
         bio: user.bio || "",
         role: user.role,
         status: user.status,
+        reason: "",
       });
     }
   }, [user]);
+
+  const isTargetAdmin = user ? user.role === "ADMIN" || user.role === "SYS_ADMIN" : false;
+  const isSelf = user?.id === currentActorId;
+  const roleLocked = !canManageAdmins || isSelf;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
 
     try {
-      await onSubmit({
+      const payload: UpdateUserPayload = {
         id: user.id,
-        ...form,
-      });
+        fullName: form.fullName,
+        phone: form.phone,
+        address: form.address,
+        bio: form.bio,
+        reason: form.reason.trim() || undefined,
+      };
+      if (!roleLocked) payload.role = form.role;
+      if (!isSelf && (canManageAdmins || !isTargetAdmin)) payload.status = form.status;
+
+      await onSubmit(payload);
       onClose();
     } catch {
       // Handled by caller
@@ -75,9 +93,9 @@ export function EditUserDialog({
       <DialogContent className="max-w-md">
         <form onSubmit={handleSubmit} className="space-y-4">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold">Chỉnh Sửa Người Dùng</DialogTitle>
+            <DialogTitle className="text-base font-bold">Chỉnh sửa tài khoản</DialogTitle>
             <DialogDescription className="text-xs">
-              Cập nhật thông tin tài khoản <strong>{user?.email}</strong>
+              Cập nhật hồ sơ <strong>{user?.email}</strong>
             </DialogDescription>
           </DialogHeader>
 
@@ -101,20 +119,26 @@ export function EditUserDialog({
                 />
               </div>
               <div>
-                <label className="font-semibold block mb-1">Vai trò</label>
+                <label className="font-semibold block mb-1">Vai trò hệ thống</label>
                 <Select
                   value={form.role}
+                  disabled={roleLocked}
                   onValueChange={(v) => setForm({ ...form, role: v as UserRole })}
                 >
                   <SelectTrigger className="text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="USER">Khách hàng (USER)</SelectItem>
-                    <SelectItem value="PARTNER">Đối tác (PARTNER)</SelectItem>
-                    <SelectItem value="ADMIN">Quản trị viên (ADMIN)</SelectItem>
+                    <SelectItem value="USER">USER</SelectItem>
+                    <SelectItem value="ADMIN">ADMIN</SelectItem>
+                    <SelectItem value="SYS_ADMIN">SYS_ADMIN</SelectItem>
                   </SelectContent>
                 </Select>
+                {!canManageAdmins && (
+                  <span className="text-[10px] text-muted-foreground block mt-0.5">
+                    Chỉ SYS_ADMIN được đổi quyền quản trị
+                  </span>
+                )}
               </div>
             </div>
 
@@ -122,6 +146,7 @@ export function EditUserDialog({
               <label className="font-semibold block mb-1">Trạng thái tài khoản</label>
               <Select
                 value={form.status}
+                disabled={isSelf || (!canManageAdmins && isTargetAdmin)}
                 onValueChange={(v) => setForm({ ...form, status: v as UserStatus })}
               >
                 <SelectTrigger className="text-xs">
@@ -145,10 +170,11 @@ export function EditUserDialog({
             </div>
 
             <div>
-              <label className="font-semibold block mb-1">Ghi chú / Giới thiệu</label>
+              <label className="font-semibold block mb-1">Lý do điều chỉnh (Audit Log)</label>
               <Input
-                value={form.bio}
-                onChange={(e) => setForm({ ...form, bio: e.target.value })}
+                value={form.reason}
+                onChange={(e) => setForm({ ...form, reason: e.target.value })}
+                placeholder="Ghi lý do thay đổi thông tin / quyền / trạng thái..."
                 className="text-xs"
               />
             </div>
@@ -158,12 +184,7 @@ export function EditUserDialog({
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
               Hủy
             </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={isLoading}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold"
-            >
+            <Button type="submit" size="sm" disabled={isLoading}>
               {isLoading ? "Đang lưu..." : "Lưu thay đổi"}
             </Button>
           </DialogFooter>

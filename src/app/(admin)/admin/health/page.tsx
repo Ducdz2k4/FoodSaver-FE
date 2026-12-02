@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { AdminPageHeader, AdminStatCard } from "@/components/admin";
 import {
   Card,
@@ -17,31 +17,112 @@ import {
   Cpu,
   RefreshCw,
   Activity,
-  CheckCircle2,
-  Loader2,
+  AlertTriangle,
+  Clock,
 } from "lucide-react";
-import { useCheckHealthQuery } from "@/redux/api/authApi";
+import {
+  useGetAdminSystemHealthQuery,
+  SystemHealthResponse,
+  ServiceHealthStatus,
+} from "@/redux/api/admin/adminDashboardApi";
 import { toast } from "sonner";
 
+const STATUS_BADGE_MAP: Record<
+  ServiceHealthStatus,
+  { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
+> = {
+  HEALTHY: { label: "Hoạt động", variant: "default" },
+  DEGRADED: { label: "Suy giảm", variant: "secondary" },
+  UNAVAILABLE: { label: "Không sẵn sàng", variant: "destructive" },
+  UNMEASURED: { label: "Chưa đo", variant: "outline" },
+};
+
+const SERVICE_ICONS: Record<string, React.ReactNode> = {
+  api: <Server className="size-5" />,
+  database: <Database className="size-5" />,
+  socket: <Cpu className="size-5" />,
+  ai: <Activity className="size-5" />,
+};
+
 export default function AdminSystemHealthPage() {
-  const { data: healthData, isLoading, isFetching, refetch } = useCheckHealthQuery();
+  const { data: healthData, isLoading, isFetching, isError, refetch } = useGetAdminSystemHealthQuery();
+  const [lastSnapshot, setLastSnapshot] = useState<SystemHealthResponse | null>(null);
+  const [refreshFailedAt, setRefreshFailedAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (healthData) {
+      setLastSnapshot(healthData);
+      setRefreshFailedAt(null);
+    }
+  }, [healthData]);
+
+  useEffect(() => {
+    if (isError) {
+      setRefreshFailedAt(new Date().toISOString());
+    }
+  }, [isError]);
 
   const handleRefresh = async () => {
     try {
-      await refetch();
-      toast.success("Đã làm mới trạng thái dịch vụ hệ thống.");
+      const res = await refetch().unwrap();
+      setLastSnapshot(res);
+      setRefreshFailedAt(null);
+      toast.success("Đã cập nhật kết quả đo sức khỏe hệ thống.");
     } catch {
-      toast.error("Không thể kết nối đến máy chủ Backend.");
+      setRefreshFailedAt(new Date().toISOString());
+      toast.error("Kiểm tra thất bại — đang giữ nguyên kết quả đo cũ.");
     }
   };
 
-  const isServerHealthy = healthData?.status === "ok";
+  const displayData = healthData || lastSnapshot;
+  const services = displayData?.services || [
+    {
+      key: "api",
+      name: "Backend Express Server",
+      status: "UNMEASURED" as const,
+      statusLabel: "Chưa đo",
+      latencyMs: null,
+      observedAt: "",
+      message: "Chưa có dữ liệu đo.",
+      impactedCapabilities: [],
+    },
+    {
+      key: "database",
+      name: "MySQL 8.0 Database",
+      status: "UNMEASURED" as const,
+      statusLabel: "Chưa đo",
+      latencyMs: null,
+      observedAt: "",
+      message: "Chưa có dữ liệu đo.",
+      impactedCapabilities: [],
+    },
+    {
+      key: "socket",
+      name: "Socket.IO Realtime",
+      status: "UNMEASURED" as const,
+      statusLabel: "Chưa đo",
+      latencyMs: null,
+      observedAt: "",
+      message: "Chưa có dữ liệu đo.",
+      impactedCapabilities: [],
+    },
+    {
+      key: "ai",
+      name: "AI Decision Engine (JEV)",
+      status: "UNMEASURED" as const,
+      statusLabel: "Chưa đo",
+      latencyMs: null,
+      observedAt: "",
+      message: "Chưa có dữ liệu đo.",
+      impactedCapabilities: [],
+    },
+  ];
 
   return (
     <div className="flex-1 space-y-6 p-4 md:p-6">
       <AdminPageHeader
-        title="Giám sát hệ thống & Dịch vụ nền"
-        description="Theo dõi trực tiếp sức khỏe kết nối MySQL, Redis cache, Socket.IO và độ trễ phản hồi."
+        title="Giám sát sức khỏe hệ thống"
+        description="Mỗi dịch vụ hiển thị kết quả đo thực tế: Hoạt động, Suy giảm, Không sẵn sàng hoặc Chưa đo; không suy diễn chéo và không lộ bí mật kết nối."
       >
         <Button
           variant="outline"
@@ -51,102 +132,87 @@ export default function AdminSystemHealthPage() {
           className="gap-1.5 text-xs h-9 cursor-pointer"
         >
           <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} />
-          <span>Làm mới trạng thái</span>
+          <span>Kiểm tra lại</span>
         </Button>
       </AdminPageHeader>
 
-      {/* 4 Health Stat Cards */}
+      {refreshFailedAt && (
+        <div className="p-3.5 rounded-lg border border-destructive/40 bg-destructive/5 text-xs text-destructive flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0" />
+            <span>
+              <strong>Lần kiểm tra lúc {new Date(refreshFailedAt).toLocaleTimeString("vi-VN")} thất bại</strong> (mất kết nối tới Backend).
+              {lastSnapshot
+                ? ` Đang hiển thị kết quả đo cũ lúc ${new Date(lastSnapshot.observedAt).toLocaleString("vi-VN")}.`
+                : " Chưa có kết quả đo trước đó."}
+            </span>
+          </div>
+          <Badge variant="destructive">Kết quả cũ / Lỗi làm mới</Badge>
+        </div>
+      )}
+
+      {/* 4 Service Health Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <AdminStatCard
-          title="Backend Express Server"
-          value={isServerHealthy ? "Online" : "Connecting"}
-          icon={<Server className="size-5" />}
-          description={
-            healthData?.uptime
-              ? `Uptime: ${Math.round(healthData.uptime)}s • HTTP 200`
-              : "Port 5000"
-          }
-        />
-
-        <AdminStatCard
-          title="MySQL 8.0 Database"
-          value={isServerHealthy ? "Healthy" : "Unknown"}
-          icon={<Database className="size-5" />}
-          description="Port 3306 • Prisma ORM"
-        />
-
-        <AdminStatCard
-          title="AI Decision Engine"
-          value="Connected"
-          icon={<Activity className="size-5" />}
-          description="System One Decision Engine"
-        />
-
-        <AdminStatCard
-          title="Socket.IO Realtime"
-          value="Active"
-          icon={<Cpu className="size-5" />}
-          description="WebSocket + Polling"
-        />
+        {services.map((svc) => {
+          const badge = STATUS_BADGE_MAP[svc.status] || STATUS_BADGE_MAP.UNMEASURED;
+          return (
+            <AdminStatCard
+              key={svc.key}
+              title={svc.name}
+              value={svc.statusLabel}
+              icon={SERVICE_ICONS[svc.key] || <Activity className="size-5" />}
+              description={
+                svc.latencyMs !== null && svc.observedAt
+                  ? `Độ trễ: ${svc.latencyMs}ms • Đo lúc ${new Date(svc.observedAt).toLocaleTimeString("vi-VN")}`
+                  : svc.observedAt
+                  ? `Đo lúc ${new Date(svc.observedAt).toLocaleTimeString("vi-VN")}`
+                  : badge.label
+              }
+            />
+          );
+        })}
       </div>
 
-      {/* Service Details Card */}
+      {/* Chi tiết tác động vận hành từng dịch vụ */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Thông số kiến trúc tối ưu Latency</CardTitle>
-            <CardDescription className="text-xs">
-              Các giải pháp giảm tải Backend và phản hồi tức thì cho người dùng.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs">
-            <div className="flex items-center justify-between py-2 border-b">
-              <span className="text-muted-foreground">Next.js Edge Caching (ISR):</span>
-              <Badge variant="outline">Revalidate 30s</Badge>
-            </div>
-            <div className="flex items-center justify-between py-2 border-b">
-              <span className="text-muted-foreground">Countdown Timer:</span>
-              <span className="font-semibold text-foreground">Client-side JS (0ms API)</span>
-            </div>
-            <div className="flex items-center justify-between py-2 border-b">
-              <span className="text-muted-foreground">Nearby Search Index:</span>
-              <span className="font-mono text-foreground font-semibold">Geohash (ngeohash)</span>
-            </div>
-            <div className="flex items-center justify-between py-2">
-              <span className="text-muted-foreground">Realtime Stream:</span>
-              <span className="font-semibold text-foreground">Socket.IO Events</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Cấu hình Tầng Quyết định AI (System One)</CardTitle>
-            <CardDescription className="text-xs">
-              Mô hình System One của TypeSafe AI chấm điểm cấp bách và rủi ro lãng phí.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs">
-            <div className="flex items-center justify-between py-2 border-b">
-              <span className="text-muted-foreground">Nhà phát triển:</span>
-              <Badge variant="secondary">TypeSafe AI (San Francisco)</Badge>
-            </div>
-            <div className="flex items-center justify-between py-2 border-b">
-              <span className="text-muted-foreground">Phiên bản mô hình:</span>
-              <span className="font-mono text-foreground font-semibold">system-one (latest)</span>
-            </div>
-            <div className="flex items-center justify-between py-2 border-b">
-              <span className="text-muted-foreground">Primitives câu hỏi:</span>
-              <span className="font-semibold text-foreground">choice (waste_risk), score (urgency)</span>
-            </div>
-            <div className="flex items-center justify-between py-2">
-              <span className="text-muted-foreground">Tốc độ phản hồi AI:</span>
-              <span className="font-semibold text-foreground">~100ms - 200ms</span>
-            </div>
-          </CardContent>
-        </Card>
+        {services.map((svc) => {
+          const badge = STATUS_BADGE_MAP[svc.status] || STATUS_BADGE_MAP.UNMEASURED;
+          return (
+            <Card key={svc.key}>
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="text-sm font-bold flex items-center gap-2">
+                    {SERVICE_ICONS[svc.key]}
+                    <span>{svc.name}</span>
+                  </CardTitle>
+                  <Badge variant={badge.variant}>{svc.statusLabel}</Badge>
+                </div>
+                <CardDescription className="text-xs flex items-center gap-1">
+                  <Clock className="size-3" />
+                  <span>
+                    Quan sát: {svc.observedAt ? new Date(svc.observedAt).toLocaleString("vi-VN") : "Chưa đo"}
+                  </span>
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs">
+                <p className="text-foreground">{svc.message}</p>
+                {svc.impactedCapabilities.length > 0 ? (
+                  <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/20 space-y-1">
+                    <span className="font-semibold text-destructive block">Khả năng bị ảnh hưởng:</span>
+                    <ul className="list-disc pl-4 space-y-0.5 text-muted-foreground">
+                      {svc.impactedCapabilities.map((cap, idx) => (
+                        <li key={idx}>{cap}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">Không ghi nhận gián đoạn nghiệp vụ.</p>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
-
     </div>
   );
 }
