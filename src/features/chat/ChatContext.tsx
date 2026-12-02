@@ -32,7 +32,7 @@ export const DEFAULT_WELCOME_MSG: ChatMessage = {
   id: "welcome-1",
   role: "assistant",
   content:
-    "Xin chào! Mình là **Trợ lý Dinh dưỡng & Tài chính FoodSaver** 🌿\n\nMình luôn sẵn sàng hỗ trợ bạn:\n- 🥗 Lên thực đơn ăn uống ngon miệng, đủ chất theo khẩu vị và ngân sách.\n- 🛒 Lập kế hoạch đi chợ thông minh, tiết kiệm tối đa.\n- ⚡ Săn các suất ăn giải cứu giờ vàng giảm giá đến 50% từ đối tác quanh bạn.\n\nHôm nay bạn muốn ăn gì hoặc cần mình hỗ trợ kế hoạch thế nào?",
+    "Xin chào! Mình là **Trợ lý Dinh dưỡng & Chi tiêu FoodSaver**.\n\nMình có thể hỗ trợ bạn:\n- Gợi ý **món ăn đang giảm giá trên sàn** và công thức tiết kiệm phù hợp ngân sách.\n- Tìm các **suất ăn cận date** quanh khu vực của bạn.\n- Lên **kế hoạch bữa ăn theo ngày hoặc tháng** và lưu trực tiếp vào Lịch ăn cá nhân.\n\nHôm nay bạn muốn tìm món gì hoặc dự kiến chi tiêu bao nhiêu?",
   timestamp: new Date(),
 };
 
@@ -80,8 +80,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [isDockOpen, setIsDockOpen] = useState(false);
   const [isDockMinimized, setIsDockMinimized] = useState(false);
 
-  // Streaming abort controller
+  // Streaming abort controller & newly-created session guard
   const abortControllerRef = useRef<AbortController | null>(null);
+  const pendingCreatedSessionIdRef = useRef<string | null>(null);
 
   // RTK Query API Hooks
   const {
@@ -156,6 +157,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
     // Authenticated mode: wait for server sessions
     if (!isSessionsLoading) {
+      // Preserve freshly created session while RTK Query finishes refetching sessionsList
+      if (pendingCreatedSessionIdRef.current) {
+        if (sessionsList.some((s) => s.id === pendingCreatedSessionIdRef.current)) {
+          pendingCreatedSessionIdRef.current = null;
+        }
+        return;
+      }
+
       if (sessionsList.length > 0) {
         const currentExists = sessionsList.some((s) => s.id === sessionId);
         if (!currentExists) {
@@ -185,15 +194,20 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         // No server sessions exist -> create initial persistent session
+        pendingCreatedSessionIdRef.current = "__creating__";
         createChatSession({ title: "Cuộc trò chuyện mới" })
           .unwrap()
           .then((res) => {
             if (res.data?.id) {
+              pendingCreatedSessionIdRef.current = res.data.id;
               setSessionId(res.data.id);
               setMessages([DEFAULT_WELCOME_MSG]);
+            } else {
+              pendingCreatedSessionIdRef.current = null;
             }
           })
           .catch((err) => {
+            pendingCreatedSessionIdRef.current = null;
             console.error("Auto-create initial session error:", err);
             const fallbackId = "session_" + Date.now();
             setSessionId(fallbackId);
@@ -513,7 +527,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const switchSession = useCallback(
     async (targetSessionId: string) => {
       if (targetSessionId === sessionId || isTyping) return;
+      pendingCreatedSessionIdRef.current = null;
       setSessionId(targetSessionId);
+      setMessages([]);
 
       try {
         const res = await fetchSessionDetail(targetSessionId).unwrap();
@@ -529,10 +545,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             }))
           );
         } else {
-          setMessages([DEFAULT_WELCOME_MSG]);
+          setMessages([{ ...DEFAULT_WELCOME_MSG, id: `welcome-${targetSessionId}`, timestamp: new Date() }]);
         }
       } catch (err) {
         console.error("Failed to load session details:", err);
+        setMessages([DEFAULT_WELCOME_MSG]);
         toast.error("Không thể tải tin nhắn của cuộc trò chuyện");
       }
     },
@@ -544,24 +561,31 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     if (isTyping) return;
 
     if (isAuthenticated) {
+      pendingCreatedSessionIdRef.current = "__creating__";
       try {
         const res = await createChatSession({ title: "Cuộc trò chuyện mới" }).unwrap();
         if (res.data?.id) {
-          setSessionId(res.data.id);
-          setMessages([DEFAULT_WELCOME_MSG]);
+          const newId = res.data.id;
+          pendingCreatedSessionIdRef.current = newId;
+          setSessionId(newId);
+          setMessages([{ ...DEFAULT_WELCOME_MSG, id: `welcome-${newId}`, timestamp: new Date() }]);
+          await refetchSessions();
           toast.success("Đã mở cuộc trò chuyện mới");
+        } else {
+          pendingCreatedSessionIdRef.current = null;
         }
       } catch (err) {
+        pendingCreatedSessionIdRef.current = null;
         console.error("Create chat session error:", err);
         toast.error("Không thể tạo cuộc trò chuyện mới");
       }
     } else {
       const newGuestId = "guest_" + Math.random().toString(36).substring(2, 9) + "_" + Date.now();
       setSessionId(newGuestId);
-      setMessages([DEFAULT_WELCOME_MSG]);
+      setMessages([{ ...DEFAULT_WELCOME_MSG, id: `welcome-${newGuestId}`, timestamp: new Date() }]);
       toast.success("Đã mở phiên trò chuyện mới");
     }
-  }, [isTyping, isAuthenticated, createChatSession]);
+  }, [isTyping, isAuthenticated, createChatSession, refetchSessions]);
 
   // Delete session
   const deleteSessionById = useCallback(
