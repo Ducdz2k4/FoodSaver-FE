@@ -40,6 +40,9 @@ export interface CreateOrderPayload {
   pickupTimeWindow: string;
   customerNotes?: string;
   customerPhone?: string;
+  sourceRequestId?: string;
+  sourceSessionKey?: string;
+  sourceSurface?: string;
 }
 
 export interface ListOrdersResponse {

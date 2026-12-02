@@ -196,9 +196,24 @@ export const mealPlannerApi = baseApi.injectEndpoints({
           richCards?: any;
           quickSuggestions: string[];
           profileContext: any;
+          status?: "STREAMING" | "COMPLETED" | "INTERRUPTED" | "ABORTED" | "FAILED";
+          finishReason?: string;
+          turnId?: string;
         };
       },
-      { message: string; sessionId?: string }
+      {
+        message: string;
+        sessionId?: string;
+        clientTurnId?: string;
+        action?: Record<string, any>;
+        location?: {
+          lat?: number;
+          lng?: number;
+          address?: string;
+          source?: string;
+          areaKey?: string;
+        };
+      }
     >({
       query: (body) => ({
         url: "/api/v1/chat/message",
@@ -214,6 +229,44 @@ export const mealPlannerApi = baseApi.injectEndpoints({
         return `/api/v1/chat/memory${q}`;
       },
       providesTags: ["User"],
+    }),
+
+    upsertChatMemory: builder.mutation<
+      { success: boolean; data: { updatedFacts: any[]; allFacts: any[] } },
+      { sessionId?: string; key: string; value: string; label?: string; category?: string }
+    >({
+      query: (body) => ({
+        url: "/api/v1/chat/memory",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["User"],
+    }),
+
+    extractChatMemory: builder.mutation<
+      { success: boolean; data: { updatedFacts: any[]; allFacts: any[] } },
+      { message: string; sessionId?: string; useLLM?: boolean }
+    >({
+      query: (body) => ({
+        url: "/api/v1/chat/memory/extract",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["User"],
+    }),
+
+    deleteChatMemory: builder.mutation<
+      { success: boolean; data: { deleted: boolean } },
+      { key: string; sessionId?: string }
+    >({
+      query: ({ key, sessionId }) => {
+        const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : "";
+        return {
+          url: `/api/v1/chat/memory/${encodeURIComponent(key)}${q}`,
+          method: "DELETE",
+        };
+      },
+      invalidatesTags: ["User"],
     }),
 
     clearChatSession: builder.mutation<{ success: boolean }, { sessionId?: string }>({
@@ -279,6 +332,9 @@ export const {
   useToggleLikePostMutation,
   useSendChatMessageMutation,
   useGetChatMemoryQuery,
+  useUpsertChatMemoryMutation,
+  useExtractChatMemoryMutation,
+  useDeleteChatMemoryMutation,
   useClearChatSessionMutation,
   useGetChatSessionsQuery,
   useGetChatSessionByIdQuery,

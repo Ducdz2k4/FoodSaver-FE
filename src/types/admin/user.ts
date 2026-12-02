@@ -1,4 +1,6 @@
-export type UserRole = "USER" | "PARTNER" | "ADMIN";
+import { PartnerCapability } from "../contract";
+
+export type UserRole = "USER" | "ADMIN" | "SYS_ADMIN";
 export type UserStatus = "ACTIVE" | "INACTIVE" | "BANNED";
 
 export interface AdminUser {
@@ -11,6 +13,15 @@ export interface AdminUser {
   status: UserStatus;
   address: string | null;
   bio: string | null;
+  partnerCapability?: PartnerCapability;
+  partnerProfileId?: string | null;
+  partnerProfile?: {
+    id: string;
+    businessName: string;
+    verificationStatus: PartnerCapability;
+    businessType: string;
+    isSuspended?: boolean;
+  } | null;
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -21,6 +32,13 @@ export interface PaginationMeta {
   page: number;
   limit: number;
   totalPages: number;
+  stats?: {
+    total: number;
+    customersCount: number;
+    verifiedPartnersCount: number;
+    adminStaffCount: number;
+    bannedOrInactiveCount: number;
+  };
 }
 
 export interface ListUsersQuery {
@@ -29,6 +47,7 @@ export interface ListUsersQuery {
   search?: string;
   role?: UserRole | "ALL";
   status?: UserStatus | "ALL";
+  partnerCapability?: PartnerCapability | "ALL";
 }
 
 export interface ListUsersResponse {
@@ -52,6 +71,7 @@ export interface CreateUserPayload {
   role?: UserRole;
   status?: UserStatus;
   address?: string;
+  reason?: string;
 }
 
 export interface UpdateUserPayload {
@@ -63,14 +83,17 @@ export interface UpdateUserPayload {
   avatar?: string;
   role?: UserRole;
   status?: UserStatus;
+  reason?: string;
 }
 
 export interface UpdateUserStatusPayload {
   id: string;
   status: UserStatus;
+  reason?: string;
 }
 
 export interface UpdateUserRolePayload {
   id: string;
   role: UserRole;
+  reason?: string;
 }

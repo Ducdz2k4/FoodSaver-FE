@@ -15,6 +15,13 @@ export interface AdminSafetyReportsResponse {
     page: number;
     limit: number;
     totalPages: number;
+    stats?: {
+      total: number;
+      open: number;
+      reviewing: number;
+      resolved: number;
+      rejected: number;
+    };
   };
 }
 
@@ -22,8 +29,14 @@ export interface UpdateAdminSafetyReportPayload {
   id: string;
   status: SafetyReportStatus;
   resolution?: string;
+  customerMessage?: string;
+  partnerNotice?: string;
   adminNotes?: string;
-  actionOnListing?: "HIDE_LISTING" | "KEEP";
+  internalNotes?: string;
+  temporaryMeasure?: "NONE" | "HIDE_LISTING_TEMP";
+  actionOnListing?: "HIDE_LISTING" | "KEEP" | "RELEASE_SAFETY_SUSPENSION";
+  assignedAdminId?: string;
+  expectedVersion?: number;
 }
 
 export const adminSafetyReportApi = baseApi.injectEndpoints({
@@ -46,10 +59,10 @@ export const adminSafetyReportApi = baseApi.injectEndpoints({
         reports: res.data || [],
         meta: res.meta || { total: 0, page: 1, limit: 20, totalPages: 1 },
       }),
-      providesTags: ["Order", "Admin"],
+      providesTags: ["Order", "Admin", "AdminListings"],
     }),
 
-    getAdminSafetyReportById: builder.query<FoodSafetyReportDTO, string>({
+    getAdminSafetyReportById: builder.query<FoodSafetyReportDTO & { otherActiveReportsCount?: number }, string>({
       query: (id) => ({
         url: `/api/v1/admin/safety-reports/${id}`,
         method: "GET",
@@ -58,14 +71,17 @@ export const adminSafetyReportApi = baseApi.injectEndpoints({
       providesTags: (_res, _err, id) => [{ type: "Order", id }],
     }),
 
-    updateAdminSafetyReport: builder.mutation<FoodSafetyReportDTO, UpdateAdminSafetyReportPayload>({
+    updateAdminSafetyReport: builder.mutation<
+      FoodSafetyReportDTO & { refundVerified?: boolean; releaseBlockedByOtherReports?: number },
+      UpdateAdminSafetyReportPayload
+    >({
       query: ({ id, ...body }) => ({
         url: `/api/v1/admin/safety-reports/${id}`,
         method: "PATCH",
         body,
       }),
       transformResponse: (res: any) => res.data,
-      invalidatesTags: ["Order", "Admin", "Listing"],
+      invalidatesTags: ["Order", "Admin", "Listing", "AdminListings"],
     }),
   }),
 });
@@ -73,5 +89,6 @@ export const adminSafetyReportApi = baseApi.injectEndpoints({
 export const {
   useGetAdminSafetyReportsQuery,
   useGetAdminSafetyReportByIdQuery,
+  useLazyGetAdminSafetyReportByIdQuery,
   useUpdateAdminSafetyReportMutation,
 } = adminSafetyReportApi;

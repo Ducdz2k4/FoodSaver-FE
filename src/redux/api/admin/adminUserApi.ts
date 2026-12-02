@@ -1,6 +1,5 @@
 import { baseApi } from "../baseApi";
 import {
-  AdminUser,
   ListUsersQuery,
   ListUsersResponse,
   SingleUserResponse,
@@ -12,7 +11,6 @@ import {
 
 export const adminUserApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    // 1. Get all users with search, role/status filters, pagination
     getUsers: builder.query<ListUsersResponse, ListUsersQuery | void>({
       query: (params) => {
         const queryParams: Record<string, string | number> = {};
@@ -26,6 +24,9 @@ export const adminUserApi = baseApi.injectEndpoints({
         }
         if (params?.status && params.status !== "ALL") {
           queryParams.status = params.status;
+        }
+        if (params?.partnerCapability && params.partnerCapability !== "ALL") {
+          queryParams.partnerCapability = params.partnerCapability;
         }
 
         return {
@@ -46,23 +47,26 @@ export const adminUserApi = baseApi.injectEndpoints({
           : [{ type: "AdminUsers", id: "LIST" }],
     }),
 
-    // 2. Get single user details by ID
     getUserById: builder.query<SingleUserResponse, string>({
       query: (id) => `/api/v1/users/${id}`,
       providesTags: (_result, _error, id) => [{ type: "AdminUsers", id }],
     }),
 
-    // 3. Create a new user
+    getUserAuditLogs: builder.query<any[], string>({
+      query: (id) => `/api/v1/users/${id}/audit-logs`,
+      transformResponse: (res: any) => res.data || [],
+      providesTags: (_result, _error, id) => [{ type: "AdminUsers", id }],
+    }),
+
     createUser: builder.mutation<SingleUserResponse, CreateUserPayload>({
       query: (body) => ({
         url: "/api/v1/users",
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "AdminUsers", id: "LIST" }],
+      invalidatesTags: [{ type: "AdminUsers", id: "LIST" }, "Admin"],
     }),
 
-    // 4. Update basic user info
     updateUser: builder.mutation<SingleUserResponse, UpdateUserPayload>({
       query: ({ id, ...body }) => ({
         url: `/api/v1/users/${id}`,
@@ -72,45 +76,53 @@ export const adminUserApi = baseApi.injectEndpoints({
       invalidatesTags: (_result, _error, { id }) => [
         { type: "AdminUsers", id },
         { type: "AdminUsers", id: "LIST" },
+        "Admin",
       ],
     }),
 
-    // 5. Update user status (ACTIVE, INACTIVE, BANNED)
     updateUserStatus: builder.mutation<SingleUserResponse, UpdateUserStatusPayload>({
-      query: ({ id, status }) => ({
+      query: ({ id, status, reason }) => ({
         url: `/api/v1/users/${id}/status`,
         method: "PATCH",
-        body: { status },
+        body: { status, reason },
       }),
       invalidatesTags: (_result, _error, { id }) => [
         { type: "AdminUsers", id },
         { type: "AdminUsers", id: "LIST" },
+        "Admin",
       ],
     }),
 
-    // 6. Update user role (USER, PARTNER, ADMIN)
     updateUserRole: builder.mutation<SingleUserResponse, UpdateUserRolePayload>({
-      query: ({ id, role }) => ({
+      query: ({ id, role, reason }) => ({
         url: `/api/v1/users/${id}/role`,
         method: "PATCH",
-        body: { role },
+        body: { role, reason },
       }),
       invalidatesTags: (_result, _error, { id }) => [
         { type: "AdminUsers", id },
         { type: "AdminUsers", id: "LIST" },
+        "Admin",
       ],
     }),
 
-    // 7. Delete user
-    deleteUser: builder.mutation<{ success: boolean; message: string; data: { id: string } }, string>({
-      query: (id) => ({
-        url: `/api/v1/users/${id}`,
-        method: "DELETE",
-      }),
-      invalidatesTags: (_result, _error, id) => [
-        { type: "AdminUsers", id },
-        { type: "AdminUsers", id: "LIST" },
-      ],
+    deleteUser: builder.mutation<
+      { success: boolean; message: string; data: { id: string; softDeleted?: boolean } },
+      { id: string; reason?: string } | string
+    >({
+      query: (arg) => {
+        const id = typeof arg === "string" ? arg : arg.id;
+        const reason = typeof arg === "string" ? undefined : arg.reason;
+        return {
+          url: `/api/v1/users/${id}`,
+          method: "DELETE",
+          body: reason ? { reason } : undefined,
+        };
+      },
+      invalidatesTags: (_result, _error, arg) => {
+        const id = typeof arg === "string" ? arg : arg.id;
+        return [{ type: "AdminUsers", id }, { type: "AdminUsers", id: "LIST" }, "Admin"];
+      },
     }),
   }),
   overrideExisting: false,
@@ -120,6 +132,8 @@ export const {
   useGetUsersQuery,
   useLazyGetUsersQuery,
   useGetUserByIdQuery,
+  useGetUserAuditLogsQuery,
+  useLazyGetUserAuditLogsQuery,
   useCreateUserMutation,
   useUpdateUserMutation,
   useUpdateUserStatusMutation,

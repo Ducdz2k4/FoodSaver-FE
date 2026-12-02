@@ -46,6 +46,10 @@ export const baseApi = createApi({
     "CommunityPost",
     "CommunityComment",
     "ChatSession",
+    "Discovery",
+    "RescueProposal",
+    "UserPreference",
+    "AdminAnalytics",
   ],
   endpoints: () => ({}),
 });

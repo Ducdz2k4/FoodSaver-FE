@@ -32,6 +32,7 @@ export interface SingleListingResponse {
 }
 
 export interface CreateListingPayload {
+  branchId?: string | null;
   title: string;
   description?: string;
   category: FoodCategory;
@@ -47,6 +48,15 @@ export interface CreateListingPayload {
   lng?: number;
   imageUrls: string[];
   safetyNotes?: string;
+  floorPrice?: number;
+  discountStep?: number;
+  isVegetarianVerified?: boolean;
+  allergenInfo?: {
+    verified?: boolean;
+    freeFrom?: string[];
+    contains?: string[];
+    crossContaminationRisk?: boolean;
+  };
 }
 
 export const listingApi = baseApi.injectEndpoints({
@@ -160,12 +170,35 @@ export const listingApi = baseApi.injectEndpoints({
       invalidatesTags: ["PartnerListing", "Listing"],
     }),
 
-    // 8. Admin: Danh sách kiểm duyệt món toàn sàn
-    getAdminListings: builder.query<ListingDTO[], { search?: string; status?: ListingStatus | "ALL"; page?: number; limit?: number } | void>({
+    // 8. Admin: Danh sách kiểm duyệt món toàn sàn (lọc server-side trước phân trang + thống kê toàn cục)
+    getAdminListings: builder.query<
+      {
+        listings: ListingDTO[];
+        meta: {
+          total: number;
+          page: number;
+          limit: number;
+          totalPages: number;
+          stats?: { total: number; available: number; expiringSoon: number; blocked: number };
+        };
+      },
+      {
+        search?: string;
+        status?: ListingStatus | "ALL";
+        category?: FoodCategory | "ALL";
+        blockReason?: string;
+        partnerId?: string;
+        page?: number;
+        limit?: number;
+      } | void
+    >({
       query: (params) => {
         const queryParams: Record<string, any> = {};
         if (params?.search && params.search.trim()) queryParams.search = params.search.trim();
         if (params?.status && params.status !== "ALL") queryParams.status = params.status;
+        if (params?.category && params.category !== "ALL") queryParams.category = params.category;
+        if (params?.blockReason && params.blockReason !== "ALL") queryParams.blockReason = params.blockReason;
+        if (params?.partnerId) queryParams.partnerId = params.partnerId;
         if (params?.page) queryParams.page = params.page;
         if (params?.limit) queryParams.limit = params.limit;
 
@@ -175,8 +208,55 @@ export const listingApi = baseApi.injectEndpoints({
           params: queryParams,
         };
       },
-      transformResponse: (response: ListListingsResponse) => response.data || [],
+      transformResponse: (response: any) => ({
+        listings: response.data || [],
+        meta: response.meta || { total: 0, page: 1, limit: 20, totalPages: 1 },
+      }),
       providesTags: ["AdminListings"],
+    }),
+
+    // 9. Admin: Gỡ lô món ăn theo quyền quản trị
+    adminTakedownListing: builder.mutation<
+      ListingDTO,
+      { id: string; reasonCode: string; publicReason: string; internalNote?: string; expectedVersion?: number }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/v1/admin/listings/${id}/takedown`,
+        method: "POST",
+        body,
+      }),
+      transformResponse: (response: SingleListingResponse) => response.data,
+      invalidatesTags: (_result, _error, { id }) => [
+        "AdminListings",
+        "Listing",
+        "PartnerListing",
+        { type: "Listing", id },
+      ],
+    }),
+
+    // 10. Admin: Khôi phục quyền hiển thị của Admin (kiểm tra rào cản còn lại)
+    adminRestoreListing: builder.mutation<
+      {
+        listing: ListingDTO;
+        restoredToSale: boolean;
+        remainingBlockers: Array<{ code: string; label: string }>;
+        openOrdersCount: number;
+        openOrders: Array<{ id: string; orderNumber: string; status: string }>;
+      },
+      { id: string; note?: string; expectedVersion?: number }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/v1/admin/listings/${id}/restore`,
+        method: "POST",
+        body,
+      }),
+      transformResponse: (response: any) => response.data,
+      invalidatesTags: (_result, _error, { id }) => [
+        "AdminListings",
+        "Listing",
+        "PartnerListing",
+        { type: "Listing", id },
+      ],
     }),
   }),
 });
@@ -190,4 +270,6 @@ export const {
   useToggleListingStatusMutation,
   useDeleteListingMutation,
   useGetAdminListingsQuery,
+  useAdminTakedownListingMutation,
+  useAdminRestoreListingMutation,
 } = listingApi;

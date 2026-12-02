@@ -18,6 +18,15 @@ export interface UserOut {
   passwordSetupRequired?: boolean;
   partnerCapability?: PartnerCapability;
   partnerProfileId?: string;
+  partnerProfile?: {
+    id: string;
+    businessName?: string;
+    verificationStatus?: PartnerCapability;
+    isSuspended?: boolean;
+    suspendedReason?: string | null;
+    suspendedScope?: string | null;
+    isOpen?: boolean;
+  } | null;
 }
 
 export interface AuthResponseData {
