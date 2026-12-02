@@ -387,6 +387,176 @@ function CalendarConflictCard({
   );
 }
 
+function SchedulePreviewCard({
+  data,
+  compact,
+  tomorrowKey,
+  onSendPrompt,
+}: {
+  data: any;
+  compact: boolean;
+  tomorrowKey: string;
+  onSendPrompt: (prompt: string, action?: Record<string, any>) => void;
+}) {
+  const daysList: any[] = Array.isArray(data?.schedule) ? data.schedule : [];
+  const [selectedDayIdx, setSelectedDayIdx] = useState(0);
+  const activeDay = daysList[selectedDayIdx] || daysList[0];
+  const daySlots = activeDay?.slots || {};
+  const slotItems = (["breakfast", "lunch", "dinner", "snack"] as const)
+    .map((s) => (daySlots[s] ? { key: s, ...daySlots[s] } : null))
+    .filter(Boolean);
+
+  const dynamicTitle =
+    data.title ||
+    (data.days ? `Thực đơn ${data.days} ngày đề xuất` : "Thực đơn đề xuất");
+  const dynamicBadge =
+    data.budgetBadge ||
+    (data.actualTotalCost
+      ? `~${formatVND(data.actualTotalCost)} / ${data.periodLabel || (data.days > 1 ? `${data.days} ngày` : "ngày")}`
+      : data.dailyCost || data.dailyBudget
+        ? `~${formatVND(data.dailyCost || data.dailyBudget)}/${data.periodLabel || "ngày"}`
+        : null);
+
+  return (
+    <div className={`rounded-2xl border border-stone-200 bg-white ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+        <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+          <CalendarIcon className="size-4 text-[#00615f]" />
+          <span>{dynamicTitle}</span>
+        </span>
+        {dynamicBadge && (
+          <span className="text-xs font-bold text-[#00615f] bg-[#f9f3f0] px-2.5 py-0.5 rounded-lg border border-stone-200">
+            {dynamicBadge}
+          </span>
+        )}
+      </div>
+
+      {data.budgetSummary && (
+        <p className="text-[11px] text-stone-600">{data.budgetSummary}</p>
+      )}
+
+      {daysList.length > 1 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+          {daysList.map((d, idx) => {
+            const isSelected = idx === selectedDayIdx;
+            return (
+              <button
+                key={d.date || idx}
+                type="button"
+                onClick={() => setSelectedDayIdx(idx)}
+                className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                  isSelected
+                    ? "bg-[#00615f] border-[#00615f] text-white"
+                    : "bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100"
+                }`}
+              >
+                Ngày {d.day || idx + 1}
+                {d.dayTotalCost > 0 ? ` · ${formatVND(d.dayTotalCost)}` : ""}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {slotItems.length > 0 && (
+        <div className="space-y-2">
+          {slotItems.map((slot: any) => {
+            const dishName = slot.name || slot.meal;
+            const dishThumb = getDishImage(dishName, slot.image);
+            const ingredientsText =
+              Array.isArray(slot.ingredients) && slot.ingredients.length > 0
+                ? slot.ingredients.slice(0, 3).join(", ")
+                : null;
+            return (
+              <div
+                key={slot.key}
+                className="p-2.5 rounded-xl bg-[#f9f3f0]/60 border border-stone-200/80 flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src={dishThumb}
+                    alt={dishName}
+                    className="size-11 rounded-lg object-cover border border-stone-200 shrink-0"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = FALLBACK_FOOD_IMG;
+                    }}
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <MealSlotBadge slot={slot.key} />
+                    <p className="font-bold text-stone-900 truncate">{dishName}</p>
+                    {ingredientsText && (
+                      <p className="text-[10px] text-stone-500 truncate">{ingredientsText}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  {slot.cost > 0 && (
+                    <p className="text-xs font-bold text-[#00615f]">
+                      {formatVND(slot.cost)}
+                    </p>
+                  )}
+                  {slot.calories > 0 && (
+                    <p className="text-[10px] text-stone-500">{slot.calories} kcal</p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 pt-1">
+        <Button
+          size="sm"
+          onClick={() =>
+            onSendPrompt("Áp dụng", {
+              type: "apply_meal_plan",
+              proposalId: data.proposalId,
+              version: data.version || 1,
+            })
+          }
+          className="rounded-xl bg-[#00615f] hover:bg-[#004e4c] text-white text-xs font-semibold gap-1.5 cursor-pointer"
+        >
+          <CheckCircle2 className="size-3.5" />
+          <span>Lưu vào lịch ăn</span>
+        </Button>
+
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onSendPrompt("Không, đổi món khác")}
+          className="rounded-xl text-xs font-semibold cursor-pointer"
+        >
+          <X className="size-3.5 text-stone-500" />
+          <span>Đổi món khác</span>
+        </Button>
+
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onSendPrompt("Xem danh sách nguyên liệu đi chợ")}
+          className="rounded-xl text-xs font-semibold cursor-pointer"
+        >
+          <ShoppingCart className="size-3.5 text-[#00615f]" />
+          <span>Danh sách đi chợ</span>
+        </Button>
+
+        <Button
+          asChild
+          size="sm"
+          variant="ghost"
+          className="rounded-xl text-xs text-stone-600 hover:text-stone-900 cursor-pointer"
+        >
+          <Link href={data.calendarUrl || `/meal-planner/calendar?date=${data.startDate || data.date || tomorrowKey}`}>
+            <CalendarIcon className="size-3.5" />
+            <span>Xem lịch tháng</span>
+          </Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCardProps) {
   if (!card || !card.type) return null;
 
@@ -737,137 +907,13 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
 
   // 6. Schedule Preview
   if (card.type === "schedule_preview" && card.data) {
-    const firstDaySlots = card.data.schedule?.[0]?.slots || {};
-    const slotItems = (["breakfast", "lunch", "dinner", "snack"] as const)
-      .map((s) => (firstDaySlots[s] ? { key: s, ...firstDaySlots[s] } : null))
-      .filter(Boolean);
-
-    const dynamicTitle =
-      card.data.title ||
-      (card.data.days ? `Thực đơn ${card.data.days} ngày đề xuất` : "Thực đơn đề xuất");
-    const dynamicBadge =
-      card.data.budgetBadge ||
-      (card.data.actualTotalCost
-        ? `~${formatVND(card.data.actualTotalCost)} / ${card.data.periodLabel || (card.data.days > 1 ? `${card.data.days} ngày` : "ngày")}`
-        : card.data.dailyCost || card.data.dailyBudget
-          ? `~${formatVND(card.data.dailyCost || card.data.dailyBudget)}/${card.data.periodLabel || "ngày"}`
-          : null);
-
     return (
-      <div className={`rounded-2xl border border-stone-200 bg-white ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
-          <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-            <CalendarIcon className="size-4 text-[#00615f]" />
-            <span>{dynamicTitle}</span>
-          </span>
-          {dynamicBadge && (
-            <span className="text-xs font-bold text-[#00615f] bg-[#f9f3f0] px-2.5 py-0.5 rounded-lg border border-stone-200">
-              {dynamicBadge}
-            </span>
-          )}
-        </div>
-
-        {card.data.budgetSummary && (
-          <p className="text-[11px] text-stone-600">
-            {card.data.budgetSummary}
-          </p>
-        )}
-
-        {slotItems.length > 0 && (
-          <div className="space-y-2">
-            {slotItems.map((slot: any) => {
-              const dishName = slot.name || slot.meal;
-              const dishThumb = getDishImage(dishName, slot.image);
-              const ingredientsText = Array.isArray(slot.ingredients) && slot.ingredients.length > 0
-                ? slot.ingredients.slice(0, 3).join(", ")
-                : null;
-              return (
-                <div
-                  key={slot.key}
-                  className="p-2.5 rounded-xl bg-[#f9f3f0]/60 border border-stone-200/80 flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <img
-                      src={dishThumb}
-                      alt={dishName}
-                      className="size-11 rounded-lg object-cover border border-stone-200 shrink-0"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = FALLBACK_FOOD_IMG;
-                      }}
-                    />
-                    <div className="min-w-0 space-y-0.5">
-                      <MealSlotBadge slot={slot.key} />
-                      <p className="font-bold text-stone-900 truncate">{dishName}</p>
-                      {ingredientsText && (
-                        <p className="text-[10px] text-stone-500 truncate">{ingredientsText}</p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    {slot.cost > 0 && (
-                      <p className="text-xs font-bold text-[#00615f]">
-                        {formatVND(slot.cost)}
-                      </p>
-                    )}
-                    {slot.calories > 0 && (
-                      <p className="text-[10px] text-stone-500">{slot.calories} kcal</p>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-2 pt-1">
-          <Button
-            size="sm"
-            onClick={() =>
-              onSendPrompt("Áp dụng", {
-                type: "apply_meal_plan",
-                proposalId: card.data.proposalId,
-                version: card.data.version || 1,
-              })
-            }
-            className="rounded-xl bg-[#00615f] hover:bg-[#004e4c] text-white text-xs font-semibold gap-1.5 cursor-pointer"
-          >
-            <CheckCircle2 className="size-3.5" />
-            <span>Lưu vào lịch ăn</span>
-          </Button>
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onSendPrompt("Không, đổi món khác")}
-            className="rounded-xl text-xs font-semibold cursor-pointer"
-          >
-            <X className="size-3.5 text-stone-500" />
-            <span>Đổi món khác</span>
-          </Button>
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onSendPrompt("Xem danh sách nguyên liệu đi chợ")}
-            className="rounded-xl text-xs font-semibold cursor-pointer"
-          >
-            <ShoppingCart className="size-3.5 text-[#00615f]" />
-            <span>Danh sách đi chợ</span>
-          </Button>
-
-          <Button
-            asChild
-            size="sm"
-            variant="ghost"
-            className="rounded-xl text-xs text-stone-600 hover:text-stone-900 cursor-pointer"
-          >
-            <Link href={card.data.calendarUrl || `/meal-planner/calendar?date=${card.data.startDate || card.data.date || tomorrowKey}`}>
-              <CalendarIcon className="size-3.5" />
-              <span>Xem lịch tháng</span>
-            </Link>
-          </Button>
-        </div>
-      </div>
+      <SchedulePreviewCard
+        data={card.data}
+        compact={compact}
+        tomorrowKey={tomorrowKey}
+        onSendPrompt={onSendPrompt}
+      />
     );
   }
 
