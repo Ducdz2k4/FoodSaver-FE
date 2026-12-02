@@ -1,0 +1,37 @@
+services:
+  fe:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://api.foodsaver.voxelle.io.vn}
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+        NEXT_PUBLIC_MAPBOX_TOKEN: ${NEXT_PUBLIC_MAPBOX_TOKEN:-}
+    image: foodsaver-frontend:latest
+    container_name: foodsaver-fe
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: ${PORT:-4000}
+      HOSTNAME: "0.0.0.0"
+      BACKEND_URL: ${BACKEND_URL:-http://foodsaver-api:5000}
+      NODE_OPTIONS: "--max-old-space-size=1024"
+    ports:
+      - "${PORT:-4000}:4000"
+    mem_limit: 1536m
+    mem_reservation: 256m
+    cpus: "0.75"
+    cpu_shares: 512
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    networks:
+      - foodsaver_net
+
+networks:
+  foodsaver_net:
+    name: foodsaver_net
+    external: true

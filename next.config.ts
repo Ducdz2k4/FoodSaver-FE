@@ -6,6 +6,7 @@ const BACKEND_URL =
   "http://localhost:5000";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   reactStrictMode: true,
   experimental: {
     agentUpgrade: "security",
