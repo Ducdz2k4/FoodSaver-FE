@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import Image from "next/image";
+import { ManagementThumbnail } from "@/components/common/ManagementThumbnail";
 import {
   useGetMyPartnerReviewsQuery,
   useReplyPartnerReviewMutation,
@@ -291,19 +291,11 @@ export default function PartnerReviewsPage() {
               {/* Top Row: Customer Info & Rating */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="size-10 rounded-full bg-stone-100 border border-stone-200 flex items-center justify-center overflow-hidden shrink-0">
-                    {review.customer?.avatar ? (
-                      <Image
-                        src={review.customer.avatar}
-                        alt={review.customer.fullName}
-                        width={40}
-                        height={40}
-                        className="object-cover size-full"
-                      />
-                    ) : (
-                      <User className="size-5 text-stone-400" />
-                    )}
-                  </div>
+                  <ManagementThumbnail
+                    src={review.customer?.avatar}
+                    className="size-10 rounded-full border-stone-200"
+                    fallback={<User className="size-5 text-stone-400" />}
+                  />
                   <div>
                     <h4 className="font-bold text-sm text-stone-800">
                       {review.customer?.fullName || "Khách hàng"}

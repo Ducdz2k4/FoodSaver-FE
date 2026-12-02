@@ -29,11 +29,10 @@ export default function PartnerListingsPage() {
           nextStatus === "AVAILABLE" ? "Mở bán" : "Tạm ngưng"
         }`
       );
-    } catch {
-      toast.info(
-        `Đã chuyển trạng thái món sang: ${
-          nextStatus === "AVAILABLE" ? "Mở bán" : "Tạm ngưng"
-        }`
+    } catch (err: any) {
+      toast.error(
+        err?.data?.message ||
+          "Không thể thay đổi trạng thái món. Kiểm tra lại quy định vận hành hoặc liên hệ Admin."
       );
     }
   };
@@ -138,7 +137,7 @@ export default function PartnerListingsPage() {
                     <ExpiryCountdown expiryAt={item.expiryAt} compact />
                   </td>
 
-                  <td className="p-4">
+                  <td className="p-4 space-y-1.5">
                     <span
                       className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold ${
                         item.status === "AVAILABLE"
@@ -150,6 +149,16 @@ export default function PartnerListingsPage() {
                     >
                       {item.status}
                     </span>
+                    {item.hiddenByAdmin && (
+                      <div className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 max-w-[220px]">
+                        Admin gỡ{item.adminTakedownPublicReason ? `: ${item.adminTakedownPublicReason}` : ""}
+                      </div>
+                    )}
+                    {item.safetySuspended && (
+                      <div className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 max-w-[220px]">
+                        Đình chỉ ATTP — chờ BQT xác minh
+                      </div>
+                    )}
                   </td>
 
                   <td className="p-4 pr-6 text-right">
@@ -171,13 +180,18 @@ export default function PartnerListingsPage() {
                       </Link>
                       <button
                         type="button"
+                        disabled={Boolean(item.hiddenByAdmin || item.safetySuspended)}
                         onClick={() => toggleStatus(item.id, item.status)}
-                        className={`p-1.5 rounded-lg border transition ${
+                        className={`p-1.5 rounded-lg border transition disabled:opacity-40 disabled:cursor-not-allowed ${
                           item.status === "AVAILABLE"
                             ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
                             : "bg-stone-100 text-stone-500 border-stone-200 hover:bg-stone-200"
                         }`}
-                        title="Bật/Tắt hiển thị món"
+                        title={
+                          item.hiddenByAdmin || item.safetySuspended
+                            ? "Bị Admin/ATTP khóa — không thể tự bật bán lại"
+                            : "Bật/Tắt hiển thị món"
+                        }
                       >
                         <Power className="size-3.5" />
                       </button>

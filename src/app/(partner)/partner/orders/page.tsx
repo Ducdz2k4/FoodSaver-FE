@@ -28,6 +28,7 @@ import {
   useConfirmHandoverMutation,
 } from "@/redux/api/orderApi";
 import { OrderChatModal } from "@/components/common/OrderChatModal";
+import { ManagementThumbnail } from "@/components/common/ManagementThumbnail";
 import { useSocket } from "@/context/SocketContext";
 import { toast } from "sonner";
 
@@ -294,9 +295,12 @@ export default function PartnerOrdersPage() {
 
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="space-y-1.5 flex-1">
-                    <h3 className="font-bold text-stone-900 text-sm sm:text-base">
-                      {order.listingTitle} ({order.quantity} suất)
-                    </h3>
+                    <div className="flex items-center gap-3">
+                      <ManagementThumbnail src={order.listingImage} className="size-12" />
+                      <h3 className="min-w-0 break-words font-bold text-stone-900 text-sm sm:text-base">
+                        {order.listingTitle} ({order.quantity} suất)
+                      </h3>
+                    </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-xs text-stone-600">
                       <span className="inline-flex items-center gap-1 font-bold text-[#00615f] bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-100">
@@ -314,7 +318,7 @@ export default function PartnerOrdersPage() {
                       <span className="inline-flex items-center gap-1">
                         <CreditCard className="size-3.5 text-stone-400" />
                         Thanh toán:{" "}
-                        <strong>{isOnline ? "Trực tuyến (Ký quỹ Escrow)" : "Tiền mặt khi nhận (COD)"}</strong>
+                        <strong>{isOnline ? "Thanh toán trực tuyến (Chuyển khoản)" : "Tiền mặt khi nhận (COD)"}</strong>
                       </span>
                     </div>
 

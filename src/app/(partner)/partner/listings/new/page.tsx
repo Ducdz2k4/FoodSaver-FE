@@ -5,8 +5,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Sparkles, ShieldCheck, Loader2 } from "lucide-react";
 import { ImageUploadInput } from "@/components/common/ImageUploadInput";
+import { SimpleUserSelect } from "@/components/user-component/common/UserSelect";
 import { FoodCategory } from "@/types/contract";
 import { useCreateListingMutation, useGetListingByIdQuery } from "@/redux/api/listingApi";
+import { useGetMyPartnerProfileQuery } from "@/redux/api/partnerApi";
+import { useUploadImageMutation } from "@/redux/api/uploadApi";
 import { toast } from "sonner";
 
 export default function NewListingPage() {
@@ -15,6 +18,11 @@ export default function NewListingPage() {
   const fromId = searchParams.get("from");
 
   const [createListingMutation, { isLoading: isSubmitting }] = useCreateListingMutation();
+  const [uploadImageMutation, { isLoading: isUploading }] = useUploadImageMutation();
+  const { data: partnerProfile } = useGetMyPartnerProfileQuery();
+  const branches = partnerProfile?.branches || [];
+  const [branchId, setBranchId] = useState<string>("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const { data: sourceListing, isLoading: isLoadingSource } = useGetListingByIdQuery(
     { id: fromId || "" },
     { skip: !fromId }
@@ -34,7 +42,17 @@ export default function NewListingPage() {
   const [pickupStartTime, setPickupStartTime] = useState("18:30");
   const [pickupEndTime, setPickupEndTime] = useState("21:30");
   const [safetyNotes, setSafetyNotes] = useState("Bảo quan nhiệt độ phòng, nên hâm nóng lại bằng lò nướng 2 phút.");
+  const [isVegetarianVerified, setIsVegetarianVerified] = useState(false);
+  const [floorPrice, setFloorPrice] = useState<number>(20000);
+  const [discountStep, setDiscountStep] = useState<number>(5000);
   const [imageUrl, setImageUrl] = useState("https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600");
+
+  useEffect(() => {
+    if (!branchId && branches.length > 0) {
+      const hq = branches.find((b) => b.isHeadquarters) || branches[0];
+      if (hq) setBranchId(hq.id);
+    }
+  }, [branches, branchId]);
 
   useEffect(() => {
     if (sourceListing) {
@@ -65,7 +83,17 @@ export default function NewListingPage() {
     e.preventDefault();
 
     try {
+      let finalImageUrl = imageUrl;
+      if (imageFile) {
+        const fd = new FormData();
+        fd.append("image", imageFile);
+        fd.append("folder", "foodsaver/listings");
+        const uploaded = await uploadImageMutation(fd).unwrap();
+        finalImageUrl = uploaded.url;
+      }
+
       const result = await createListingMutation({
+        ...(branchId ? { branchId } : {}),
         title,
         description,
         category,
@@ -76,8 +104,11 @@ export default function NewListingPage() {
         expiryAt: new Date(expiryAt).toISOString(),
         pickupStartTime,
         pickupEndTime,
-        imageUrls: [imageUrl],
+        imageUrls: [finalImageUrl],
         safetyNotes,
+        isVegetarianVerified,
+        floorPrice,
+        discountStep,
       }).unwrap();
 
       toast.success("Đăng món giải cứu thành công! Hệ thống AI đã tự động phân loại rủi ro.");
@@ -123,6 +154,25 @@ export default function NewListingPage() {
         {/* Form (7 cols) */}
         <form onSubmit={handleSubmit} className="lg:col-span-7 bg-white p-6 sm:p-7 rounded-3xl border border-stone-200/90 shadow-sm space-y-4">
           <div className="space-y-4">
+            {branches.length > 0 && (
+              <div>
+                <label className="text-xs font-bold text-stone-700 block mb-1">
+                  Chi nhánh phục vụ món ăn:
+                </label>
+                <select
+                  value={branchId}
+                  onChange={(e) => setBranchId(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs sm:text-sm font-bold text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#00615f]/20"
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.branchName} — {b.address} ({b.phone})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div>
               <label className="text-xs font-bold text-stone-700 block mb-1">
                 Tên món ăn giải cứu <span className="text-rose-500">*</span>:
@@ -151,17 +201,17 @@ export default function NewListingPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-bold text-stone-700 block mb-1">Danh mục:</label>
-                <select
+                <SimpleUserSelect
                   value={category}
-                  onChange={(e) => setCategory(e.target.value as any)}
-                  className="w-full px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs sm:text-sm font-bold text-stone-800"
-                >
-                  <option value="BAKERY">Bánh mì & Bánh ngọt</option>
-                  <option value="COOKED_MEAL">Món nấu chín & Cơm</option>
-                  <option value="DRINKS">Đồ uống & Trà</option>
-                  <option value="FRUITS">Trái cây & Rau củ</option>
-                  <option value="GROCERIES">Tạp hóa</option>
-                </select>
+                  onChange={(val) => setCategory(val as FoodCategory)}
+                  options={[
+                    { value: "BAKERY", label: "Bánh mì & Bánh ngọt" },
+                    { value: "COOKED_MEAL", label: "Món nấu chín & Cơm" },
+                    { value: "DRINKS", label: "Đồ uống & Trà" },
+                    { value: "FRUITS", label: "Trái cây & Rau củ" },
+                    { value: "GROCERIES", label: "Tạp hóa" },
+                  ]}
+                />
               </div>
 
               <div>
@@ -244,6 +294,8 @@ export default function NewListingPage() {
               label="Hình ảnh món ăn giải cứu:"
               value={imageUrl}
               onChange={(url) => setImageUrl(url)}
+              onFileSelect={(file) => setImageFile(file)}
+              deferUpload
               folder="foodsaver/listings"
             />
 
@@ -256,6 +308,39 @@ export default function NewListingPage() {
                 className="w-full px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs"
               />
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-bold text-stone-700 block mb-1">Giá sàn trợ lý JEV (đ):</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={floorPrice}
+                  onChange={(e) => setFloorPrice(Number(e.target.value))}
+                  className="w-full px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-stone-700 block mb-1">Bước giảm mặc định (đ):</label>
+                <input
+                  type="number"
+                  min={1000}
+                  value={discountStep}
+                  onChange={(e) => setDiscountStep(Number(e.target.value))}
+                  className="w-full px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2.5 p-3 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isVegetarianVerified}
+                onChange={(e) => setIsVegetarianVerified(e.target.checked)}
+                className="size-4 accent-[#00615f]"
+              />
+              <span>Xác nhận món chay thuần (hiển thị cho khách lọc chay nghiêm ngặt)</span>
+            </label>
           </div>
 
           <button

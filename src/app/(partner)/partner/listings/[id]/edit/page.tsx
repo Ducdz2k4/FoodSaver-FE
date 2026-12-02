@@ -5,9 +5,12 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Sparkles, ShieldCheck, Loader2 } from "lucide-react";
 import { ImageUploadInput } from "@/components/common/ImageUploadInput";
+import { SimpleUserSelect } from "@/components/user-component/common/UserSelect";
 import { FoodCategory, ListingStatus } from "@/types/contract";
 import { notFound } from "next/navigation";
 import { useGetListingByIdQuery, useUpdateListingMutation } from "@/redux/api/listingApi";
+import { useGetMyPartnerProfileQuery } from "@/redux/api/partnerApi";
+import { useUploadImageMutation } from "@/redux/api/uploadApi";
 import { toast } from "sonner";
 
 export default function EditListingPage({
@@ -24,6 +27,11 @@ export default function EditListingPage({
 
   const existing = realListing;
   const [updateListingMutation, { isLoading: isSubmitting }] = useUpdateListingMutation();
+  const [uploadImageMutation] = useUploadImageMutation();
+  const { data: partnerProfile } = useGetMyPartnerProfileQuery();
+  const branches = partnerProfile?.branches || [];
+  const [branchId, setBranchId] = useState<string>("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -54,8 +62,14 @@ export default function EditListingPage({
       setPickupEndTime(existing.pickupEndTime);
       setSafetyNotes(existing.safetyNotes || "");
       setImageUrl(existing.imageUrls[0] || "");
+      if (existing.branchId) {
+        setBranchId(existing.branchId);
+      } else if (branches.length > 0) {
+        const hq = branches.find((b) => b.isHeadquarters) || branches[0];
+        if (hq) setBranchId(hq.id);
+      }
     }
-  }, [existing]);
+  }, [existing, branches]);
 
   if (isFetchingListing && !existing) {
     return (
@@ -76,9 +90,19 @@ export default function EditListingPage({
     e.preventDefault();
 
     try {
+      let finalImageUrl = imageUrl;
+      if (imageFile) {
+        const fd = new FormData();
+        fd.append("image", imageFile);
+        fd.append("folder", "foodsaver/listings");
+        const uploaded = await uploadImageMutation(fd).unwrap();
+        finalImageUrl = uploaded.url;
+      }
+
       await updateListingMutation({
         id: existing.id,
         body: {
+          ...(branchId ? { branchId } : {}),
           title,
           description,
           category,
@@ -90,7 +114,7 @@ export default function EditListingPage({
           expiryAt: new Date(expiryAt).toISOString(),
           pickupStartTime,
           pickupEndTime,
-          imageUrls: [imageUrl],
+          imageUrls: [finalImageUrl],
           safetyNotes,
         },
       }).unwrap();
@@ -127,6 +151,25 @@ export default function EditListingPage({
           className="lg:col-span-7 bg-white p-6 sm:p-7 rounded-3xl border border-stone-200/90 shadow-sm space-y-4"
         >
           <div className="space-y-4">
+            {branches.length > 0 && (
+              <div>
+                <label className="text-xs font-bold text-stone-700 block mb-1">
+                  Chi nhánh phục vụ món ăn:
+                </label>
+                <select
+                  value={branchId}
+                  onChange={(e) => setBranchId(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs sm:text-sm font-bold text-stone-800"
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.branchName} — {b.address} ({b.phone})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div>
               <label className="text-xs font-bold text-stone-700 block mb-1">
                 Tên món ăn <span className="text-rose-500">*</span>:
@@ -152,34 +195,34 @@ export default function EditListingPage({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-bold text-stone-700 block mb-1">Danh mục:</label>
-                <select
+                <SimpleUserSelect
                   value={category}
-                  onChange={(e) => setCategory(e.target.value as any)}
-                  className="w-full px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs sm:text-sm font-bold text-stone-800"
-                >
-                  <option value="BAKERY">Bánh mì & Bánh ngọt</option>
-                  <option value="COOKED_MEAL">Món nấu chín & Cơm</option>
-                  <option value="DRINKS">Đồ uống & Trà</option>
-                  <option value="FRUITS">Trái cây & Rau củ</option>
-                  <option value="GROCERIES">Tạp hóa</option>
-                </select>
+                  onChange={(val) => setCategory(val as FoodCategory)}
+                  options={[
+                    { value: "BAKERY", label: "Bánh mì & Bánh ngọt" },
+                    { value: "COOKED_MEAL", label: "Món nấu chín & Cơm" },
+                    { value: "DRINKS", label: "Đồ uống & Trà" },
+                    { value: "FRUITS", label: "Trái cây & Rau củ" },
+                    { value: "GROCERIES", label: "Tạp hóa" },
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="text-xs font-bold text-stone-700 block mb-1">Trạng thái bán:</label>
-                <select
+                <SimpleUserSelect
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as any)}
-                  className="w-full px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs sm:text-sm font-bold text-stone-800"
-                >
-                  <option value="AVAILABLE">Đang mở bán (Available)</option>
-                  <option value="EXPIRING_SOON">Sắp hết hạn (Expiring Soon)</option>
-                  <option value="SOLD_OUT">Hết hàng (Sold Out)</option>
-                  <option value="UNAVAILABLE">Tạm dừng bán (Unavailable)</option>
-                </select>
+                  onChange={(val) => setStatus(val as ListingStatus)}
+                  options={[
+                    { value: "AVAILABLE", label: "Đang mở bán (Available)" },
+                    { value: "EXPIRING_SOON", label: "Sắp hết hạn (Expiring Soon)" },
+                    { value: "SOLD_OUT", label: "Hết hàng (Sold Out)" },
+                    { value: "UNAVAILABLE", label: "Tạm dừng bán (Unavailable)" },
+                  ]}
+                />
               </div>
             </div>
 
@@ -252,6 +295,8 @@ export default function EditListingPage({
               label="Hình ảnh món ăn giải cứu:"
               value={imageUrl}
               onChange={(url) => setImageUrl(url)}
+              onFileSelect={(file) => setImageFile(file)}
+              deferUpload
               folder="foodsaver/listings"
             />
 

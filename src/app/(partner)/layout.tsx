@@ -1,5 +1,6 @@
 "use client";
 
+import "@/styles/user-globals.css";
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -35,6 +36,7 @@ export default function PartnerLayout({
 
   const navigation = [
     { name: "Tổng quan", href: "/partner/dashboard", icon: LayoutDashboard },
+    { name: "Trợ lý cứu tồn JEV", href: "/partner/rescue", icon: ShieldCheck },
     { name: "Quản lý món ăn", href: "/partner/listings", icon: UtensilsCrossed },
     { name: "Đăng món mới", href: "/partner/listings/new", icon: PlusCircle },
     { name: "Đơn hàng đến", href: "/partner/orders", icon: ShoppingBag },
@@ -43,7 +45,7 @@ export default function PartnerLayout({
   ];
 
   return (
-    <div className="min-h-screen bg-stone-50 flex flex-col lg:flex-row">
+    <div className="partner-root min-h-screen bg-stone-50 flex flex-col lg:flex-row">
       {/* Mobile Header Bar */}
       <div className="lg:hidden bg-[#00615f] text-white px-4 py-3 flex items-center justify-between shadow-md sticky top-0 z-40">
         <div className="flex items-center gap-2">
