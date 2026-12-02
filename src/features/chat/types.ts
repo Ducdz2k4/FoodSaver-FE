@@ -2,6 +2,16 @@ export type MessageRole = "user" | "assistant";
 
 export type TurnStatus = "STREAMING" | "COMPLETED" | "INTERRUPTED" | "ABORTED" | "FAILED";
 
+export interface AgentStep {
+  id: string;
+  phase: "thinking" | "tool_call" | "streaming" | string;
+  toolName?: string;
+  label: string;
+  detail?: string;
+  status: "running" | "done" | "error";
+  timestamp?: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: MessageRole;
@@ -9,6 +19,7 @@ export interface ChatMessage {
   timestamp: Date;
   richCards?: any;
   quickSuggestions?: string[];
+  agentSteps?: AgentStep[];
   clientTurnId?: string;
   turnStatus?: TurnStatus;
   finishReason?: string;

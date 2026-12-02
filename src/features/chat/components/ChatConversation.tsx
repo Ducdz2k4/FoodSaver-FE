@@ -2,10 +2,133 @@
 
 import React, { useRef, useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { UtensilsCrossed, User, ArrowDown, Loader2 } from "lucide-react";
+import {
+  UtensilsCrossed,
+  User,
+  ArrowDown,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  ChevronDown,
+  Wrench,
+  Cpu,
+  MessageSquareText,
+} from "lucide-react";
 import { Streamdown } from "streamdown";
 import { useChat } from "../ChatContext";
+import type { AgentStep } from "../types";
 import { ChatRichCard } from "./ChatRichCard";
+
+function AgentActivityPanel({
+  steps,
+  isStreaming,
+}: {
+  steps: AgentStep[];
+  isStreaming: boolean;
+}) {
+  const [manualToggle, setManualToggle] = useState<boolean | null>(null);
+  const effectiveSteps: AgentStep[] =
+    steps.length > 0
+      ? steps
+      : isStreaming
+        ? [
+            {
+              id: "init-thinking",
+              phase: "thinking",
+              label: "Đang đọc ngữ cảnh và chuẩn bị công cụ",
+              status: "running",
+            },
+          ]
+        : [];
+
+  if (effectiveSteps.length === 0) return null;
+
+  const isExpanded = manualToggle !== null ? manualToggle : isStreaming;
+  const activeStep =
+    [...effectiveSteps].reverse().find((s) => s.status === "running") ||
+    effectiveSteps[effectiveSteps.length - 1];
+  const toolCount = effectiveSteps.filter((s) => s.phase === "tool_call").length;
+
+  const phaseBadge = (phase: string) => {
+    if (phase === "tool_call") return { text: "Công cụ", Icon: Wrench };
+    if (phase === "streaming") return { text: "Phản hồi", Icon: MessageSquareText };
+    return { text: "Phân tích", Icon: Cpu };
+  };
+
+  return (
+    <div className="rounded-xl border border-stone-200 bg-white/95 overflow-hidden text-xs shadow-2xs">
+      <button
+        type="button"
+        onClick={() => setManualToggle((prev) => !(prev !== null ? prev : isStreaming))}
+        className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-stone-50/90 transition-colors cursor-pointer text-left"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {isStreaming ? (
+            <Loader2 className="size-3.5 animate-spin text-[#00615f] shrink-0" />
+          ) : (
+            <CheckCircle2 className="size-3.5 text-[#00615f] shrink-0" />
+          )}
+          <span className="font-semibold text-stone-800 truncate">
+            {isStreaming
+              ? activeStep.label
+              : toolCount > 0
+                ? `Đã xử lý ${effectiveSteps.length} bước (${toolCount} công cụ hệ thống)`
+                : `Đã xử lý ${effectiveSteps.length} bước`}
+          </span>
+          {activeStep.detail && isStreaming && (
+            <span className="hidden sm:inline text-[11px] text-stone-500 truncate">
+              · {activeStep.detail}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0 text-[11px] text-stone-500">
+          <span>{isExpanded ? "Thu gọn" : "Chi tiết"}</span>
+          <ChevronDown
+            className={`size-3.5 transition-transform duration-150 ${
+              isExpanded ? "rotate-180" : ""
+            }`}
+          />
+        </div>
+      </button>
+
+      {isExpanded && (
+        <div className="px-3 pb-2.5 pt-1 border-t border-stone-100 space-y-1.5 bg-stone-50/40">
+          {effectiveSteps.map((step) => {
+            const { text: phaseText, Icon: PhaseIcon } = phaseBadge(step.phase);
+            return (
+              <div
+                key={step.id}
+                className="flex items-start justify-between gap-2 text-[11px] leading-snug"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  {step.status === "running" ? (
+                    <Loader2 className="size-3.5 animate-spin text-[#00615f] shrink-0 mt-0.5" />
+                  ) : step.status === "error" ? (
+                    <AlertCircle className="size-3.5 text-rose-500 shrink-0 mt-0.5" />
+                  ) : (
+                    <CheckCircle2 className="size-3.5 text-[#00615f] shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <span className="font-medium text-stone-800">{step.label}</span>
+                    {step.detail && (
+                      <span className="text-stone-500 ml-1.5">· {step.detail}</span>
+                    )}
+                  </div>
+                </div>
+
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-stone-200/80 text-[10px] font-medium text-stone-600 shrink-0">
+                  <PhaseIcon className="size-2.5 text-[#00615f]" />
+                  <span>{phaseText}</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface ChatConversationProps {
   compact?: boolean;
@@ -106,13 +229,17 @@ export function ChatConversation({ compact = false }: ChatConversationProps) {
                       : "max-w-[78%] sm:max-w-[70%]"
                 } space-y-2.5`}
               >
-                {/* Bubble text */}
-                {isWaitingFirstToken ? (
-                  <div className="inline-flex items-center gap-2 rounded-2xl bg-white border border-stone-200 px-3.5 py-2.5 text-xs text-stone-600 shadow-2xs">
-                    <Loader2 className="size-3.5 animate-spin text-[#00615f]" />
-                    <span>Đang tìm món phù hợp trên FoodSaver...</span>
-                  </div>
-                ) : (
+                {/* Harness Agent Status Timeline (single-avatar turn) */}
+                {msg.role === "assistant" &&
+                  (isCurrentlyStreaming || (msg.agentSteps && msg.agentSteps.length > 0)) && (
+                    <AgentActivityPanel
+                      steps={msg.agentSteps || []}
+                      isStreaming={isCurrentlyStreaming}
+                    />
+                  )}
+
+                {/* Bubble text (only shown once content exists so no empty bubble or duplicate avatar renders) */}
+                {!isWaitingFirstToken && (
                   <div
                     className={`rounded-2xl ${compact ? "px-3.5 py-2.5 text-xs" : "px-4 py-3 text-xs sm:text-sm"} ${
                       msg.role === "assistant"

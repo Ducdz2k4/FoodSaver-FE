@@ -25,7 +25,7 @@ import { reverseGeocode } from "@/services/mapboxService";
 import { useAppDispatch } from "@/redux/hooks";
 import { baseApi } from "@/redux/api/baseApi";
 import { toast } from "sonner";
-import { ChatMessage, ChatSessionItem } from "./types";
+import { AgentStep, ChatMessage, ChatSessionItem } from "./types";
 import { streamChatMessage } from "./lib/streamChat";
 
 export const DEFAULT_WELCOME_MSG: ChatMessage = {
@@ -324,21 +324,17 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           role: "assistant",
           content: "",
           timestamp: new Date(),
+          clientTurnId,
+          turnStatus: "STREAMING",
+          agentSteps: [],
         },
       ]);
 
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
 
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === botMsgId
-            ? { ...m, clientTurnId, turnStatus: "STREAMING" }
-            : m
-        )
-      );
-
       let streamedReply = "";
+      let liveSteps: AgentStep[] = [];
       let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
       const flushStreamedReply = () => {
@@ -352,7 +348,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
       const scheduleStreamFlush = () => {
         if (flushTimer === null) {
-          flushTimer = setTimeout(flushStreamedReply, 40);
+          flushTimer = setTimeout(flushStreamedReply, 24);
         }
       };
 
@@ -365,6 +361,20 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           location: requestLocation,
           token,
           signal: abortController.signal,
+          onStatus: (step) => {
+            const idx = liveSteps.findIndex((s) => s.id === step.id);
+            if (idx >= 0) {
+              liveSteps = liveSteps.map((s, i) => (i === idx ? { ...s, ...step } : s));
+            } else {
+              liveSteps = [...liveSteps, step];
+            }
+            const snapshot = liveSteps;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === botMsgId ? { ...m, agentSteps: snapshot } : m
+              )
+            );
+          },
           onToken: (chunk) => {
             streamedReply += chunk;
             scheduleStreamFlush();
@@ -379,6 +389,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             const mergedSuggestions = isInterrupted
               ? ["Viết tiếp", ...(quickSuggestions || []).filter((s) => s !== "Viết tiếp")]
               : quickSuggestions;
+            const finalizedSteps = liveSteps.map((s) =>
+              s.status === "running" ? { ...s, status: "done" as const } : s
+            );
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === botMsgId
@@ -387,6 +400,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
                       content: streamedReply,
                       richCards,
                       quickSuggestions: mergedSuggestions,
+                      agentSteps: finalizedSteps,
                       turnStatus: nextStatus,
                       finishReason,
                     }

@@ -2,6 +2,8 @@
  * Stream helper for FoodSaver SSE Chat endpoint
  */
 
+import type { AgentStep } from "../types";
+
 export interface StreamChatOptions {
   message: string;
   sessionId: string;
@@ -10,6 +12,7 @@ export interface StreamChatOptions {
   location?: { lat?: number; lng?: number; address?: string; source?: string; areaKey?: string };
   token?: string | null;
   signal?: AbortSignal;
+  onStatus?: (step: AgentStep) => void;
   onToken: (token: string) => void;
   onDone: (payload: { richCards?: any; quickSuggestions?: string[]; turnId?: string; finishReason?: string }) => void;
   onError?: (err: any) => void;
@@ -23,6 +26,7 @@ export async function streamChatMessage({
   location,
   token,
   signal,
+  onStatus,
   onToken,
   onDone,
   onError,
@@ -66,7 +70,9 @@ export async function streamChatMessage({
     if (!jsonStr) return;
 
     const parsed = JSON.parse(jsonStr);
-    if (parsed.type === "token" && typeof parsed.content === "string") {
+    if (parsed.type === "status" && parsed.step && onStatus) {
+      onStatus(parsed.step);
+    } else if (parsed.type === "token" && typeof parsed.content === "string") {
       onToken(parsed.content);
     } else if (parsed.type === "done") {
       receivedDone = true;
