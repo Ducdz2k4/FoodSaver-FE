@@ -1,3 +1,5 @@
+name: foodsaver-fe
+
 services:
   fe:
     build:
