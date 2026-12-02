@@ -72,17 +72,17 @@ export function ChatComposer({ compact = false }: ChatComposerProps) {
   };
 
   return (
-    <div className={`border-t border-stone-100 bg-white ${compact ? "p-2.5 sm:p-3" : "p-3 sm:p-4"}`}>
+    <div className={`border-t border-stone-200/80 bg-white ${compact ? "p-2.5 sm:p-3" : "p-3.5 sm:p-4"}`}>
       {/* Quick Prompts mini-strip if newly opened */}
       {messages.length <= 1 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-1 scrollbar-none">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-2.5 mb-0.5 scrollbar-none">
           {QUICK_PROMPTS.map((item, idx) => (
             <button
               key={idx}
               type="button"
               onClick={() => sendMessage(item.prompt)}
               disabled={isTyping}
-              className="shrink-0 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-emerald-50 hover:text-[#00615f] border border-stone-200/60 text-stone-600 text-[11px] font-medium transition cursor-pointer"
+              className="shrink-0 px-3 py-1.5 rounded-lg bg-[#f9f3f0]/80 hover:bg-[#00615f] hover:text-white border border-stone-200/80 hover:border-[#00615f] text-stone-700 text-xs font-medium transition-colors cursor-pointer"
             >
               {item.label}
             </button>
@@ -96,11 +96,11 @@ export function ChatComposer({ compact = false }: ChatComposerProps) {
           value={input}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
-          placeholder="Nhập câu hỏi (thực đơn, đi chợ, suất ăn cận date...)..."
+          placeholder="Hỏi về suất ăn cận date, thực đơn tiết kiệm hoặc nguyên liệu..."
           rows={1}
           className={`flex-1 ${
-            compact ? "px-3 py-2.5 text-xs rounded-xl" : "px-4 py-3 text-xs sm:text-sm rounded-2xl"
-          } bg-stone-50 border border-stone-200 text-stone-800 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#00615f]/20 focus:border-[#00615f] transition resize-none overflow-hidden`}
+            compact ? "px-3 py-2.5 text-xs rounded-xl" : "px-4 py-2.5 text-xs sm:text-sm rounded-xl"
+          } bg-stone-50 border border-stone-200 text-stone-800 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#00615f]/15 focus:border-[#00615f] transition resize-none overflow-hidden`}
           style={{ minHeight: compact ? "40px" : "44px", maxHeight: "96px" }}
         />
 
@@ -109,8 +109,8 @@ export function ChatComposer({ compact = false }: ChatComposerProps) {
             type="button"
             variant="destructive"
             onClick={abortStreaming}
-            title="Dừng phản hồi"
-            className={`shrink-0 ${compact ? "px-3 rounded-xl h-10" : "px-4 rounded-2xl h-11"} font-bold gap-1 shadow-xs cursor-pointer`}
+            title="Dừng trả lời"
+            className={`shrink-0 ${compact ? "px-3 rounded-xl h-10" : "px-4 rounded-xl h-11"} font-semibold gap-1.5 cursor-pointer`}
           >
             <Square className="size-3.5 fill-current" />
             <span className="text-xs hidden sm:inline">Dừng</span>
@@ -120,21 +120,15 @@ export function ChatComposer({ compact = false }: ChatComposerProps) {
             type="submit"
             variant="default"
             disabled={!input.trim() || isTyping}
-            className={`shrink-0 ${
-              compact ? "px-3 rounded-xl h-10" : "px-4 sm:px-5 rounded-2xl h-11"
-            } font-bold gap-1.5 shadow-md cursor-pointer`}
+            className={`shrink-0 bg-[#00615f] hover:bg-[#004e4c] text-white ${
+              compact ? "px-3.5 rounded-xl h-10" : "px-4 sm:px-5 rounded-xl h-11"
+            } font-semibold gap-1.5 cursor-pointer`}
           >
             <Send className="size-4" />
             <span className="hidden sm:inline text-xs">Gửi</span>
           </Button>
         )}
       </form>
-
-      {!compact && (
-        <p className="text-center text-[10px] text-stone-400 mt-2">
-          Vận hành bởi FoodSaver AI Assistant · Tối ưu thực đơn · Đề xuất món ăn thông minh.
-        </p>
-      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { MealPlannerTabs } from "./MealPlannerTabs";
 
 export default function MealPlannerLayout({
@@ -23,15 +23,11 @@ export default function MealPlannerLayout({
 
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00615f]/10 text-[#00615f] text-xs font-bold mb-2">
-                <Sparkles className="size-3.5 text-[#00615f]" />
-                <span>Ăn ngon · Tiết kiệm · Dinh dưỡng</span>
-              </div>
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-stone-900 tracking-tight">
                 Hôm nay ăn gì<span className="text-[#00615f]">?</span>
               </h1>
-              <p className="text-xs sm:text-sm text-stone-600 mt-1 max-w-2xl leading-relaxed">
-                Khám phá công thức nấu ăn tiết kiệm, lên kế hoạch thực đơn theo tháng, học hỏi kinh nghiệm đi chợ từ mọi người và nhận tư vấn chi tiêu từ AI.
+              <p className="text-xs sm:text-sm text-stone-600 mt-1.5 max-w-2xl leading-relaxed">
+                Khám phá công thức nấu ăn tiết kiệm, sắp xếp lịch ăn theo tháng, chia sẻ kinh nghiệm đi chợ và nhận gợi ý món ngon phù hợp ngân sách.
               </p>
             </div>
           </div>

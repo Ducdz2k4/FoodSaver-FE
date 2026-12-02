@@ -3,13 +3,12 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  Bot,
-  Sparkles,
+  UtensilsCrossed,
   Calendar as CalendarIcon,
   ChefHat,
   ChevronRight,
   ArrowRight,
-  Sliders,
+  SlidersHorizontal,
   Eye,
   Plus,
   RotateCcw,
@@ -19,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DeliveryHeaderPill } from "@/components/location/DeliveryHeaderPill";
+import { SimpleUserSelect } from "@/components/user-component/common/UserSelect";
 import {
   useGetMonthMealPlansQuery,
   useUpsertChatMemoryMutation,
@@ -150,21 +150,20 @@ export function ChatWorkspace() {
     const list: Array<{
       slotKey: "breakfast" | "lunch" | "dinner" | "snack";
       label: string;
-      icon: string;
       data: any;
     }> = [];
 
     if (featuredDateInfo.plan.breakfast) {
-      list.push({ slotKey: "breakfast", label: "Sáng", icon: "🌅", data: featuredDateInfo.plan.breakfast });
+      list.push({ slotKey: "breakfast", label: "Sáng", data: featuredDateInfo.plan.breakfast });
     }
     if (featuredDateInfo.plan.lunch) {
-      list.push({ slotKey: "lunch", label: "Trưa", icon: "☀️", data: featuredDateInfo.plan.lunch });
+      list.push({ slotKey: "lunch", label: "Trưa", data: featuredDateInfo.plan.lunch });
     }
     if (featuredDateInfo.plan.dinner) {
-      list.push({ slotKey: "dinner", label: "Tối", icon: "🌙", data: featuredDateInfo.plan.dinner });
+      list.push({ slotKey: "dinner", label: "Tối", data: featuredDateInfo.plan.dinner });
     }
     if (featuredDateInfo.plan.snack) {
-      list.push({ slotKey: "snack", label: "Phụ", icon: "🍎", data: featuredDateInfo.plan.snack });
+      list.push({ slotKey: "snack", label: "Phụ", data: featuredDateInfo.plan.snack });
     }
     return list;
   }, [featuredDateInfo]);
@@ -186,14 +185,14 @@ export function ChatWorkspace() {
           {/* SECTION 1: LỊCH SỬ TRÒ CHUYỆN (SESSIONS MANAGER) */}
           <ChatSessionList />
 
-          {/* SECTION 2: WIDGET KẾ HOẠCH ĂN UỐNG AI GẦN NHẤT */}
-          <div className="rounded-2xl bg-white border border-stone-200/90 shadow-2xs p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-stone-100">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-stone-900 uppercase tracking-wider">
-                <Sparkles className="size-3.5 text-[#00615f]" />
-                <span>Kế hoạch ăn uống AI</span>
+          {/* SECTION 2: WIDGET KẾ HOẠCH BỮA ĂN GẦN NHẤT */}
+          <div className="rounded-2xl bg-white border border-stone-200 shadow-2xs p-4 space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-stone-100">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                <CalendarIcon className="size-3.5 text-[#00615f]" />
+                <span>Thực đơn theo lịch</span>
               </div>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#00615f] border border-emerald-200/80">
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#f9f3f0] text-stone-700 border border-stone-200/80">
                 {featuredDateInfo.label} · {featuredDateInfo.displayDate}
               </span>
             </div>
@@ -201,8 +200,8 @@ export function ChatWorkspace() {
             {featuredSlots.length > 0 ? (
               <div className="space-y-2.5">
                 {/* Daily Total Summary Strip */}
-                <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-50/60 border border-emerald-200/60 text-xs">
-                  <span className="font-semibold text-stone-700">Dự kiến ngày:</span>
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#f9f3f0]/70 border border-stone-200/70 text-xs">
+                  <span className="font-medium text-stone-600">Dự kiến trong ngày</span>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-[#00615f]">{formatVND(dayTotalCost)}</span>
                     <span className="text-[11px] text-stone-500">({dayTotalCalories} kcal)</span>
@@ -218,8 +217,8 @@ export function ChatWorkspace() {
                       <Link
                         key={item.slotKey}
                         href={`/meal-planner/calendar?date=${featuredDateInfo.dateKey}`}
-                        className="group flex items-center gap-2.5 p-2 rounded-xl bg-stone-50 hover:bg-emerald-50/70 border border-stone-200/60 hover:border-[#00615f]/40 transition-all cursor-pointer shadow-2xs"
-                        title="Bấm để xem chi tiết trên Lịch ăn tháng"
+                        className="group flex items-center gap-2.5 p-2 rounded-xl bg-stone-50/70 hover:bg-[#f9f3f0] border border-stone-200/70 hover:border-[#00615f]/35 transition-colors cursor-pointer"
+                        title="Mở xem trên Lịch ăn tháng"
                       >
                         <div className="relative shrink-0 size-11 rounded-lg overflow-hidden bg-stone-200 border border-stone-200/80">
                           <img
@@ -231,17 +230,12 @@ export function ChatWorkspace() {
                                 "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800";
                             }}
                           />
-                          <span className="absolute bottom-0 right-0 px-1 py-0.2 rounded-tl text-[8px] font-bold bg-black/60 text-white backdrop-blur-2xs">
-                            {item.icon}
-                          </span>
                         </div>
 
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-1">
-                            <span className="text-[9px] font-bold uppercase tracking-wider text-stone-500">
-                              {item.label}
-                            </span>
-                          </div>
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+                            {item.label}
+                          </span>
                           <p className="text-xs font-bold text-stone-900 group-hover:text-[#00615f] truncate transition-colors">
                             {dish.meal}
                           </p>
@@ -256,7 +250,7 @@ export function ChatWorkspace() {
                           </div>
                         </div>
 
-                        <ChevronRight className="size-4 text-stone-400 group-hover:text-[#00615f] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        <ChevronRight className="size-4 text-stone-400 group-hover:text-[#00615f] transition-colors shrink-0" />
                       </Link>
                     );
                   })}
@@ -265,52 +259,51 @@ export function ChatWorkspace() {
                 {/* Direct Action Link */}
                 <Link
                   href={`/meal-planner/calendar?date=${featuredDateInfo.dateKey}`}
-                  className="w-full py-2 px-3 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#00615f] text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                  className="w-full py-2 px-3 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#00615f] text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <CalendarIcon className="size-3.5 text-[#00615f]" />
-                  <span>Mở xem chi tiết Lịch ăn tháng</span>
+                  <span>Xem chi tiết Lịch ăn tháng</span>
                   <ArrowRight className="size-3 text-[#00615f]" />
                 </Link>
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-stone-200 p-4 text-center space-y-2.5 bg-stone-50/50">
-                <div className="size-10 rounded-full bg-emerald-50 text-[#00615f] flex items-center justify-center mx-auto">
-                  <ChefHat className="size-5" />
+                <div className="size-9 rounded-full bg-white border border-stone-200 text-[#00615f] flex items-center justify-center mx-auto">
+                  <ChefHat className="size-4" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-stone-800">Chưa có thực đơn ngày mai</p>
+                  <p className="text-xs font-semibold text-stone-800">Chưa có thực đơn ngày mai</p>
                   <p className="text-[11px] text-stone-500 mt-0.5">
-                    Nhờ AI lên kế hoạch ăn uống ngon bổ rẻ và đồng bộ 1-chạm vào lịch:
+                    Lên nhanh thực đơn tiết kiệm và đồng bộ vào lịch tháng:
                   </p>
                 </div>
                 <Button
                   size="sm"
-                  variant="default"
-                  onClick={() => sendMessage("Tạo thực đơn ăn chay ngày mai cho t đi")}
+                  onClick={() => sendMessage("Tạo thực đơn ăn chay ngày mai cho mình nhé")}
                   disabled={isTyping}
-                  className="w-full rounded-xl text-xs font-bold gap-1.5 shadow-2xs cursor-pointer"
+                  className="w-full rounded-xl bg-[#00615f] hover:bg-[#004e4c] text-white text-xs font-semibold gap-1.5 cursor-pointer"
                 >
-                  <Sparkles className="size-3.5" />
-                  <span>✨ Lên thực đơn ngày mai ngay</span>
+                  <ChefHat className="size-3.5" />
+                  <span>Lên thực đơn ngày mai</span>
                 </Button>
               </div>
             )}
           </div>
 
-          {/* SECTION 3: AI MEMORY TRANSPARENCY CARD */}
-          <div className="rounded-2xl bg-white border border-stone-200/90 shadow-2xs p-4 sm:p-5 space-y-2.5">
+          {/* SECTION 3: SỞ THÍCH & HỒ SƠ CÁ NHÂN */}
+          <div className="rounded-2xl bg-white border border-stone-200 shadow-2xs p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-stone-900">
-                <Sliders className="size-3.5 text-[#00615f]" />
-                <span>Bộ nhớ cá nhân hóa</span>
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                <SlidersHorizontal className="size-3.5 text-[#00615f]" />
+                <span>Tùy chọn ăn uống</span>
               </div>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#00615f] border border-emerald-200/80">
-                {userFacts.length} ký ức
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#f9f3f0] text-stone-700 border border-stone-200/80">
+                {userFacts.length} mục đã lưu
               </span>
             </div>
 
             <p className="text-[11px] text-stone-500 leading-relaxed">
-              Trợ lý AI tự động ghi nhớ sở thích, xưng hô và ngân sách của bạn để tư vấn phù hợp hơn mà không làm lộ dữ liệu.
+              Khẩu vị, chế độ ăn kiêng, dị ứng và ngân sách được ghi nhớ để gợi ý món sát nhu cầu hơn.
             </p>
 
             <button
@@ -319,51 +312,44 @@ export function ChatWorkspace() {
               className="w-full py-2 px-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-700 text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Eye className="size-3.5 text-stone-500" />
-              <span>Xem những gì bot đã nhớ</span>
+              <span>Quản lý tùy chọn đã lưu</span>
             </button>
           </div>
         </div>
 
         {/* Right Column: Interactive Chat Stream Feed */}
-        <div className="lg:col-span-8 flex flex-col h-[680px] rounded-3xl bg-white border border-stone-200/90 shadow-2xs overflow-hidden relative">
+        <div className="lg:col-span-8 flex flex-col h-[700px] rounded-2xl bg-white border border-stone-200 shadow-2xs overflow-hidden relative">
           {/* Chat Header */}
-          <div className="px-5 py-3.5 border-b border-stone-100 flex flex-wrap items-center justify-between gap-2 bg-stone-50/60">
+          <div className="px-5 py-3.5 border-b border-stone-200/80 flex flex-wrap items-center justify-between gap-2 bg-white">
             <div className="flex items-center gap-3">
-              <div className="size-9 rounded-xl bg-[#00615f] text-white flex items-center justify-center shadow-2xs">
-                <Bot className="size-5" />
+              <div className="size-9 rounded-xl bg-[#00615f] text-white flex items-center justify-center">
+                <UtensilsCrossed className="size-4" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-stone-900">
-                    Trợ lý Tài chính &amp; Dinh dưỡng FoodSaver
-                  </h2>
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-[#00615f]">
-                    Trợ lý AI
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-[10px] text-stone-500">
-                    Trực tuyến · Tư vấn chi tiêu &amp; Suất ăn cận date
-                  </span>
-                </div>
+                <h2 className="text-sm font-bold text-stone-900">
+                  Trợ lý Dinh dưỡng &amp; Chi tiêu FoodSaver
+                </h2>
+                <p className="text-[11px] text-stone-500 mt-0.5">
+                  Đề xuất món đang mở bán · Công thức tiết kiệm · Kế hoạch bữa ăn
+                </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <DeliveryHeaderPill />
               <button
                 type="button"
                 onClick={createNewSession}
-                className="p-2 rounded-xl hover:bg-stone-200/60 text-stone-500 hover:text-stone-800 transition cursor-pointer"
-                title="Mở đoạn chat mới"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-medium transition cursor-pointer"
+                title="Mở cuộc trò chuyện mới"
               >
-                <Plus className="size-4" />
+                <Plus className="size-3.5" />
+                <span className="hidden sm:inline">Chat mới</span>
               </button>
               <button
                 type="button"
                 onClick={resetCurrentChat}
-                className="p-2 rounded-xl hover:bg-stone-200/60 text-stone-400 hover:text-stone-700 transition cursor-pointer"
+                className="p-2 rounded-lg hover:bg-stone-100 text-stone-500 hover:text-stone-800 transition cursor-pointer"
                 title="Làm mới cuộc hội thoại"
               >
                 <RotateCcw className="size-4" />
@@ -379,16 +365,16 @@ export function ChatWorkspace() {
         </div>
       </div>
 
-      {/* ══════ MODAL: USER AI MEMORY TRANSPARENCY ══════ */}
+      {/* ══════ MODAL: USER PREFERENCES TRANSPARENCY ══════ */}
       {isMemoryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs animate-in fade-in">
-          <div className="w-full max-w-md rounded-3xl bg-white border border-stone-200 shadow-2xl p-6 space-y-4 animate-in zoom-in-95">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-2xs">
+          <div className="w-full max-w-lg rounded-2xl bg-white border border-stone-200 shadow-2xl p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2">
-                <div className="size-8 rounded-xl bg-emerald-50 text-[#00615f] flex items-center justify-center">
-                  <Sliders className="size-4" />
+                <div className="size-8 rounded-lg bg-[#f9f3f0] text-[#00615f] flex items-center justify-center">
+                  <SlidersHorizontal className="size-4" />
                 </div>
-                <h3 className="text-sm font-bold text-stone-900">Bộ nhớ AI của bạn</h3>
+                <h3 className="text-sm font-bold text-stone-900">Tùy chọn &amp; Thói quen đã lưu</h3>
               </div>
               <button
                 type="button"
@@ -400,12 +386,12 @@ export function ChatWorkspace() {
             </div>
 
             <p className="text-xs text-stone-500">
-              Đây là các thông tin và thói quen mà AI đã ghi nhận trong các cuộc hội thoại để cá nhân hóa câu trả lời.
+              Các thông tin về khẩu vị, dị ứng, lịch ăn chay và ngân sách bạn đã chia sẻ sẽ được ưu tiên khi gợi ý món.
             </p>
 
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               {userFacts.length === 0 ? (
-                <div className="p-6 text-center text-xs text-stone-400 bg-stone-50 rounded-2xl border border-dashed border-stone-200">
+                <div className="p-6 text-center text-xs text-stone-400 bg-stone-50 rounded-xl border border-dashed border-stone-200">
                   Chưa có thông tin cá nhân nào được lưu.
                 </div>
               ) : (
@@ -443,25 +429,27 @@ export function ChatWorkspace() {
             <form onSubmit={handleSaveMemoryFact} className="pt-2 border-t border-stone-100 space-y-2">
               <p className="text-[11px] font-bold text-stone-700">Thêm hoặc cập nhật nhanh:</p>
               <div className="flex flex-col sm:flex-row gap-2">
-                <select
+                <SimpleUserSelect
                   value={memKey}
-                  onChange={(e) => setMemKey(e.target.value)}
-                  className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-800 focus:outline-none"
-                >
-                  <option value="vegetarian_schedule">Lịch ăn chay định kỳ</option>
-                  <option value="dietary_goal">Mục tiêu ăn uống</option>
-                  <option value="monthly_income">Thu nhập cá nhân</option>
-                  <option value="daily_budget_target">Ngân sách mỗi ngày</option>
-                  <option value="monthly_food_budget">Ngân sách ăn uống tháng</option>
-                  <option value="financial_goal">Mục tiêu tài chính</option>
-                  <option value="allergies">Dị ứng / kiêng kỵ</option>
-                  <option value="disliked_foods">Món không thích</option>
-                  <option value="taste_preference">Khẩu vị</option>
-                  <option value="health_goal">Sức khỏe / thể trạng</option>
-                  <option value="household_size">Số người ăn</option>
-                  <option value="cooking_habit">Thói quen nấu nướng</option>
-                  <option value="preferred_area">Khu vực ưu tiên</option>
-                </select>
+                  onChange={setMemKey}
+                  variant="compact"
+                  className="sm:w-48"
+                  options={[
+                    { value: "vegetarian_schedule", label: "Lịch ăn chay định kỳ" },
+                    { value: "dietary_goal", label: "Mục tiêu ăn uống" },
+                    { value: "monthly_income", label: "Thu nhập cá nhân" },
+                    { value: "daily_budget_target", label: "Ngân sách mỗi ngày" },
+                    { value: "monthly_food_budget", label: "Ngân sách ăn uống tháng" },
+                    { value: "financial_goal", label: "Mục tiêu tài chính" },
+                    { value: "allergies", label: "Dị ứng / kiêng kỵ" },
+                    { value: "disliked_foods", label: "Món không thích" },
+                    { value: "taste_preference", label: "Khẩu vị" },
+                    { value: "health_goal", label: "Sức khỏe / thể trạng" },
+                    { value: "household_size", label: "Số người ăn" },
+                    { value: "cooking_habit", label: "Thói quen nấu nướng" },
+                    { value: "preferred_area", label: "Khu vực ưu tiên" },
+                  ]}
+                />
                 <input
                   type="text"
                   value={memValue}
@@ -473,7 +461,7 @@ export function ChatWorkspace() {
                   type="submit"
                   size="sm"
                   disabled={isSavingMemory || !memValue.trim()}
-                  className="rounded-xl bg-[#00615f] hover:bg-[#089184] text-white px-3 cursor-pointer"
+                  className="rounded-xl bg-[#00615f] hover:bg-[#004e4c] text-white px-3 cursor-pointer"
                 >
                   Lưu
                 </Button>

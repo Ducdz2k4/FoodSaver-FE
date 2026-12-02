@@ -10,6 +10,15 @@ import {
   ArrowRight,
   X,
   ShoppingCart,
+  MapPin,
+  Clock,
+  Leaf,
+  Sunrise,
+  Sun,
+  Moon,
+  Coffee,
+  Star,
+  ShoppingBag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatVND, getDishImage } from "../lib/chatUtils";
@@ -23,12 +32,192 @@ interface ChatRichCardProps {
   onSendPrompt: (prompt: string, action?: Record<string, any>) => void;
 }
 
-const SLOT_LABEL_MAP: Record<string, string> = {
-  breakfast: "🌅 Bữa sáng",
-  lunch: "☀️ Bữa trưa",
-  dinner: "🌙 Bữa tối",
-  snack: "🍎 Bữa phụ",
-};
+const FALLBACK_FOOD_IMG =
+  "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800";
+
+function MealSlotBadge({ slot }: { slot: string }) {
+  const map: Record<string, { label: string; Icon: React.ComponentType<{ className?: string }> }> = {
+    breakfast: { label: "Sáng", Icon: Sunrise },
+    lunch: { label: "Trưa", Icon: Sun },
+    dinner: { label: "Tối", Icon: Moon },
+    snack: { label: "Phụ", Icon: Coffee },
+  };
+  const cfg = map[slot] || { label: slot, Icon: Coffee };
+  const Icon = cfg.Icon;
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-600">
+      <Icon className="size-3.5 text-[#00615f]" />
+      <span>{cfg.label}</span>
+    </span>
+  );
+}
+
+interface DealTileProps {
+  id: string;
+  title: string;
+  imageUrl: string;
+  partnerName?: string;
+  address?: string;
+  discountPrice: number;
+  originalPrice?: number;
+  discountPercent?: number;
+  quantity?: number;
+  pickupStartTime?: string;
+  pickupEndTime?: string;
+  distanceKm?: number | null;
+  partnerRating?: number;
+  isVegetarianVerified?: boolean;
+  isHighEngagement?: boolean;
+  checkoutUrl?: string;
+  compact?: boolean;
+  ctaLabel?: string;
+  extraPriceNote?: string;
+}
+
+function FoodDealTile({
+  id,
+  title,
+  imageUrl,
+  partnerName,
+  address,
+  discountPrice,
+  originalPrice = 0,
+  discountPercent = 0,
+  quantity,
+  pickupStartTime,
+  pickupEndTime,
+  distanceKm,
+  partnerRating,
+  isVegetarianVerified,
+  checkoutUrl,
+  compact = false,
+  ctaLabel = "Đặt giữ",
+  extraPriceNote,
+}: DealTileProps) {
+  const detailHref = `/listing/${id}`;
+  const orderHref = checkoutUrl || `/checkout/${id}`;
+  const storeHref = partnerName
+    ? `/search?view=stores&q=${encodeURIComponent(partnerName)}`
+    : "/search";
+
+  return (
+    <div className="group flex flex-col rounded-xl border border-stone-200 bg-white overflow-hidden hover:border-[#00615f]/45 hover:shadow-md transition-all">
+      <Link
+        href={detailHref}
+        className={`relative block w-full ${compact ? "aspect-[16/9]" : "aspect-[16/10]"} bg-stone-100 overflow-hidden`}
+      >
+        <img
+          src={imageUrl}
+          alt={title}
+          className="size-full object-cover group-hover:scale-105 transition-transform duration-300"
+          onError={(e) => {
+            (e.target as HTMLImageElement).src = FALLBACK_FOOD_IMG;
+          }}
+        />
+        <div className="absolute top-2 left-2 flex items-center gap-1.5">
+          {discountPercent > 0 && (
+            <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-bold shadow-xs">
+              -{discountPercent}%
+            </span>
+          )}
+          {isVegetarianVerified && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 text-[#00615f] text-[10px] font-semibold shadow-xs">
+              <Leaf className="size-2.5" />
+              <span>Chay</span>
+            </span>
+          )}
+        </div>
+
+        {pickupStartTime && (
+          <div className="absolute bottom-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-900/75 text-white text-[10px] font-medium backdrop-blur-2xs">
+            <Clock className="size-2.5" />
+            <span>
+              {pickupStartTime}
+              {pickupEndTime ? ` - ${pickupEndTime}` : ""}
+            </span>
+          </div>
+        )}
+
+        {quantity !== undefined && quantity > 0 && (
+          <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-white/95 text-stone-800 text-[10px] font-semibold shadow-xs">
+            Còn {quantity} suất
+          </div>
+        )}
+      </Link>
+
+      <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500">
+            <Link
+              href={storeHref}
+              className="font-semibold text-[#00615f] hover:underline truncate"
+            >
+              {partnerName || "Đối tác FoodSaver"}
+            </Link>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {partnerRating != null && partnerRating > 0 && (
+                <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600">
+                  <Star className="size-3 fill-amber-500 text-amber-500" />
+                  {partnerRating}
+                </span>
+              )}
+              {distanceKm != null && (
+                <span className="inline-flex items-center gap-0.5 text-stone-600">
+                  <MapPin className="size-3 text-stone-400" />
+                  {distanceKm} km
+                </span>
+              )}
+            </div>
+          </div>
+
+          <Link href={detailHref}>
+            <h4 className="text-xs sm:text-sm font-bold text-stone-900 group-hover:text-[#00615f] line-clamp-2 leading-snug transition-colors">
+              {title}
+            </h4>
+          </Link>
+
+          {address && (
+            <p className="text-[11px] text-stone-500 line-clamp-1">{address}</p>
+          )}
+        </div>
+
+        <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-sm font-extrabold text-[#00615f]">
+                {formatVND(discountPrice)}
+              </span>
+              {originalPrice > discountPrice && (
+                <span className="text-[11px] text-stone-400 line-through">
+                  {formatVND(originalPrice)}
+                </span>
+              )}
+            </div>
+            {extraPriceNote && (
+              <p className="text-[10px] text-stone-500">{extraPriceNote}</p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Link
+              href={detailHref}
+              className="px-2.5 py-1.5 rounded-lg border border-stone-200 hover:bg-stone-50 text-stone-700 text-[11px] font-semibold transition"
+            >
+              Chi tiết
+            </Link>
+            <Link
+              href={orderHref}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#00615f] hover:bg-[#004e4c] text-white text-[11px] font-semibold transition"
+            >
+              <ShoppingBag className="size-3" />
+              <span>{ctaLabel}</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function CalendarConflictCard({
   data,
@@ -80,14 +269,14 @@ function CalendarConflictCard({
   };
 
   return (
-    <div className={`rounded-2xl border border-amber-300 bg-amber-50/70 ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
-      <div className="flex items-center justify-between pb-2 border-b border-amber-200/80">
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-          <AlertTriangle className="size-3.5 text-amber-700" />
-          <span>TRÙNG LỊCH ĂN ({conflicts.length > 0 ? `${conflicts.length} bữa` : data?.formattedDate || data?.date})</span>
+    <div className={`rounded-2xl border border-amber-300/90 bg-white ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
+      <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800">
+          <AlertTriangle className="size-4 text-amber-600" />
+          <span>Trùng lịch ăn ({conflicts.length > 0 ? `${conflicts.length} bữa` : data?.formattedDate || data?.date})</span>
         </span>
-        <span className="text-[10px] font-semibold text-amber-800">
-          Chọn Giữ hoặc Thay thế
+        <span className="text-[11px] text-stone-500">
+          Chọn giữ cũ hoặc thay mới
         </span>
       </div>
 
@@ -99,20 +288,21 @@ function CalendarConflictCard({
             return (
               <div
                 key={cellKey}
-                className="p-2.5 rounded-xl bg-white border border-amber-200/90 space-y-2 text-xs"
+                className="p-2.5 rounded-xl bg-stone-50 border border-stone-200/80 space-y-2 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-stone-800">
-                    {c.date} • {SLOT_LABEL_MAP[c.slot] || c.slot}
-                  </span>
-                  <div className="inline-flex rounded-lg border border-stone-200 overflow-hidden text-[10px] font-bold">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-stone-800">{c.date}</span>
+                    <MealSlotBadge slot={c.slot} />
+                  </div>
+                  <div className="inline-flex rounded-lg border border-stone-200 overflow-hidden text-[11px] font-semibold">
                     <button
                       type="button"
                       onClick={() => toggleResolution(cellKey, "KEEP")}
-                      className={`px-2 py-1 cursor-pointer transition ${
+                      className={`px-2.5 py-1 cursor-pointer transition ${
                         choice === "KEEP"
                           ? "bg-stone-800 text-white"
-                          : "bg-stone-50 text-stone-600 hover:bg-stone-100"
+                          : "bg-white text-stone-600 hover:bg-stone-100"
                       }`}
                     >
                       Giữ cũ
@@ -120,10 +310,10 @@ function CalendarConflictCard({
                     <button
                       type="button"
                       onClick={() => toggleResolution(cellKey, "REPLACE")}
-                      className={`px-2 py-1 cursor-pointer transition ${
+                      className={`px-2.5 py-1 cursor-pointer transition ${
                         choice === "REPLACE"
                           ? "bg-[#00615f] text-white"
-                          : "bg-stone-50 text-stone-600 hover:bg-stone-100"
+                          : "bg-white text-stone-600 hover:bg-stone-100"
                       }`}
                     >
                       Thay mới
@@ -131,16 +321,16 @@ function CalendarConflictCard({
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
-                  <div className={`p-2 rounded-lg border ${choice === "KEEP" ? "border-stone-400 bg-stone-50" : "border-stone-200 bg-stone-50/50 opacity-75"}`}>
-                    <span className="text-[10px] font-semibold text-stone-500 block">Đang có trong lịch:</span>
-                    <span className="font-bold text-stone-900">{c.existingMeal}</span>
+                  <div className={`p-2 rounded-lg border ${choice === "KEEP" ? "border-stone-400 bg-white" : "border-stone-200 bg-white/50 opacity-75"}`}>
+                    <span className="text-[10px] font-medium text-stone-500 block">Đang có trong lịch</span>
+                    <span className="font-semibold text-stone-900">{c.existingMeal}</span>
                     {c.existingCost !== undefined && (
                       <span className="text-stone-500 ml-1">({formatVND(c.existingCost)})</span>
                     )}
                   </div>
-                  <div className={`p-2 rounded-lg border ${choice === "REPLACE" ? "border-emerald-400 bg-emerald-50/70" : "border-stone-200 bg-stone-50/50 opacity-75"}`}>
-                    <span className="text-[10px] font-semibold text-[#00615f] block">Đề xuất mới:</span>
-                    <span className="font-bold text-stone-900">{c.proposedMeal}</span>
+                  <div className={`p-2 rounded-lg border ${choice === "REPLACE" ? "border-[#00615f] bg-[#00615f]/5" : "border-stone-200 bg-white/50 opacity-75"}`}>
+                    <span className="text-[10px] font-medium text-[#00615f] block">Đề xuất mới</span>
+                    <span className="font-semibold text-stone-900">{c.proposedMeal}</span>
                     {c.proposedCost !== undefined && (
                       <span className="text-[#00615f] ml-1">({formatVND(c.proposedCost)})</span>
                     )}
@@ -154,9 +344,9 @@ function CalendarConflictCard({
         <div className={`grid ${compact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"} gap-2 text-xs`}>
           {["breakfast", "lunch", "dinner", "snack"].map((slot) =>
             data?.existing?.[slot] ? (
-              <div key={slot} className="p-2.5 rounded-xl bg-white border border-amber-200/80">
-                <p className="text-[10px] font-semibold text-stone-500">{SLOT_LABEL_MAP[slot]}</p>
-                <p className="text-xs font-bold text-stone-900 mt-0.5 truncate">{data.existing[slot].meal}</p>
+              <div key={slot} className="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+                <MealSlotBadge slot={slot} />
+                <p className="text-xs font-bold text-stone-900 mt-1 truncate">{data.existing[slot].meal}</p>
                 <p className="text-[11px] text-[#00615f] font-semibold">{formatVND(data.existing[slot].cost)}</p>
               </div>
             ) : null
@@ -164,13 +354,13 @@ function CalendarConflictCard({
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1.5 pt-1">
+      <div className="flex flex-wrap gap-2 pt-1">
         {conflicts.length > 0 && (
           <Button
             size="sm"
             variant="default"
             onClick={() => applyWithResolutions("CUSTOM")}
-            className="rounded-xl text-xs font-bold gap-1 shadow-2xs cursor-pointer"
+            className="rounded-xl bg-[#00615f] hover:bg-[#004e4c] text-white text-xs font-semibold gap-1 cursor-pointer"
           >
             <CheckCircle2 className="size-3.5" />
             <span>Xác nhận áp dụng</span>
@@ -180,9 +370,9 @@ function CalendarConflictCard({
           size="sm"
           variant={conflicts.length > 0 ? "outline" : "default"}
           onClick={() => applyWithResolutions("REPLACE_ALL")}
-          className="rounded-xl text-xs font-bold gap-1 cursor-pointer"
+          className="rounded-xl text-xs font-semibold cursor-pointer"
         >
-          <span>Thay thế toàn bộ</span>
+          Thay thế toàn bộ
         </Button>
         <Button
           size="sm"
@@ -205,34 +395,34 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
   tomorrow.setDate(tomorrow.getDate() + 1);
   const tomorrowKey = `${tomorrow.getFullYear()}-${pad2(tomorrow.getMonth() + 1)}-${pad2(tomorrow.getDate())}`;
 
-  // 1. Rich Card: Auth Required (Guest attempted calendar mutation)
+  // 1. Auth Required
   if (card.type === "auth_required") {
     return (
-      <div className={`rounded-2xl border border-amber-300 bg-amber-50/80 ${compact ? "p-3 space-y-2.5" : "p-4 sm:p-5 space-y-3"} shadow-2xs`}>
-        <div className="flex items-center gap-2 pb-2 border-b border-amber-200/80">
-          <div className="size-7 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800 shrink-0">
+      <div className={`rounded-2xl border border-stone-200 bg-white ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
+        <div className="flex items-center gap-2.5 pb-2 border-b border-stone-100">
+          <div className="size-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
             <AlertTriangle className="size-4" />
           </div>
           <div>
-            <h4 className="text-xs font-bold text-amber-950 uppercase tracking-wide">
-              Cần đăng nhập tài khoản
+            <h4 className="text-xs font-bold text-stone-900">
+              Đăng nhập để lưu Lịch ăn
             </h4>
-            <p className="text-[10px] text-amber-700">
-              Chức năng lưu và đồng bộ lịch ăn chỉ áp dụng cho thành viên
+            <p className="text-[11px] text-stone-500">
+              Tính năng lưu thực đơn và đồng bộ danh sách đi chợ dành cho thành viên
             </p>
           </div>
         </div>
 
         <p className="text-xs text-stone-700 leading-relaxed">
           {card.data?.message ||
-            "Vui lòng đăng nhập tài khoản FoodSaver để lưu thực đơn vào Lịch ăn cá nhân của bạn và theo dõi dinh dưỡng hàng tháng."}
+            "Vui lòng đăng nhập tài khoản FoodSaver để lưu thực đơn vào Lịch ăn cá nhân và theo dõi chi tiêu hàng tháng."}
         </p>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             asChild
             size="sm"
-            className="bg-[#00615f] hover:bg-[#004e4c] text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer gap-1.5"
+            className="bg-[#00615f] hover:bg-[#004e4c] text-white text-xs font-semibold rounded-xl cursor-pointer gap-1.5"
           >
             <Link href={`/login?redirect=${encodeURIComponent(card.data?.returnUrl || "/meal-planner/chat")}`}>
               <span>Đăng nhập ngay</span>
@@ -243,68 +433,59 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
             asChild
             variant="outline"
             size="sm"
-            className="text-xs font-semibold text-stone-700 hover:text-stone-900 rounded-xl border-amber-300/80 bg-white hover:bg-amber-100/50 cursor-pointer"
+            className="text-xs font-semibold text-stone-700 rounded-xl cursor-pointer"
           >
-            <Link href="/register">Tạo tài khoản mới</Link>
+            <Link href="/register">Tạo tài khoản</Link>
           </Button>
         </div>
       </div>
     );
   }
 
-  // 2. Rich Card: Calendar Conflict Detected
+  // 2. Calendar Conflict Detected
   if (card.type === "calendar_conflict" && card.data) {
     return <CalendarConflictCard data={card.data} compact={compact} onSendPrompt={onSendPrompt} />;
   }
 
-  // 3. Rich Card: Calendar Applied Success
+  // 3. Calendar Applied Success
   if (card.type === "calendar_applied" && card.data) {
     return (
-      <div className={`rounded-2xl border border-emerald-300 bg-emerald-50/80 ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
-        <div className="flex items-center justify-between pb-2 border-b border-emerald-200/80">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-100 text-[#00615f] border border-emerald-300">
-            <CheckCircle2 className="size-3.5 text-emerald-600" />
-            <span>ĐÃ LƯU VÀO LỊCH ĂN</span>
+      <div className={`rounded-2xl border border-stone-200 bg-white ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
+        <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00615f]">
+            <CheckCircle2 className="size-4 text-[#00615f]" />
+            <span>Đã lưu vào Lịch ăn</span>
           </span>
-          <span className="text-[10px] font-bold text-[#00615f]">
-            Ngày: {card.data.formattedDate || card.data.date}
+          <span className="text-[11px] font-medium text-stone-500">
+            {card.data.formattedDate || card.data.date}
           </span>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {card.data.slots?.map((slot: any, sIdx: number) => {
             const slotImg = getDishImage(slot.meal || slot.name, slot.image);
             return (
               <div
                 key={sIdx}
-                className="p-2.5 rounded-xl bg-white border border-emerald-200/70 flex items-center justify-between text-xs"
+                className="p-2.5 rounded-xl bg-[#f9f3f0]/60 border border-stone-200/70 flex items-center justify-between text-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <img
                     src={slotImg}
                     alt={slot.meal || slot.name}
-                    className="size-8 rounded-lg object-cover border border-stone-100 shrink-0"
+                    className="size-10 rounded-lg object-cover border border-stone-200/80 shrink-0"
                     onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800";
+                      (e.target as HTMLImageElement).src = FALLBACK_FOOD_IMG;
                     }}
                   />
-                  <div className="truncate">
-                    <span className="font-bold text-stone-700 mr-1.5">
-                      {slot.slot === "breakfast"
-                        ? "🌅 Sáng:"
-                        : slot.slot === "lunch"
-                        ? "☀️ Trưa:"
-                        : slot.slot === "dinner"
-                        ? "🌙 Tối:"
-                        : "🍎 Phụ:"}
-                    </span>
-                    <span className="font-semibold text-stone-900">{slot.meal || slot.name}</span>
+                  <div className="min-w-0">
+                    <MealSlotBadge slot={slot.slot} />
+                    <p className="font-semibold text-stone-900 truncate">{slot.meal || slot.name}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0 ml-2">
-                  <span className="text-[11px] font-bold text-[#00615f]">{formatVND(slot.cost)}</span>
-                  <span className="text-[10px] text-stone-500">({slot.calories} kcal)</span>
+                <div className="text-right shrink-0 ml-2">
+                  <p className="text-xs font-bold text-[#00615f]">{formatVND(slot.cost)}</p>
+                  <p className="text-[10px] text-stone-500">{slot.calories} kcal</p>
                 </div>
               </div>
             );
@@ -315,12 +496,11 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
           <Button
             asChild
             size="sm"
-            variant="default"
-            className="flex-1 rounded-xl text-xs font-bold gap-1.5 shadow-2xs cursor-pointer"
+            className="flex-1 rounded-xl bg-[#00615f] hover:bg-[#004e4c] text-white text-xs font-semibold gap-1.5 cursor-pointer"
           >
             <Link href={`/meal-planner/calendar?date=${card.data.date || tomorrowKey}`}>
               <CalendarIcon className="size-3.5" />
-              <span>Mở xem Lịch ăn tháng</span>
+              <span>Xem Lịch ăn tháng</span>
             </Link>
           </Button>
           <Button
@@ -329,36 +509,35 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
             onClick={() => onSendPrompt("Tạo danh sách đi chợ cho ngày mai")}
             className="rounded-xl text-xs font-semibold cursor-pointer"
           >
-            Lập danh sách đi chợ
+            Danh sách đi chợ
           </Button>
         </div>
       </div>
     );
   }
 
-  // 4. Rich Card: Feasibility Negotiation
+  // 4. Feasibility Negotiation
   if (card.type === "feasibility_negotiation" && card.data) {
     return (
-      <div className={`rounded-2xl border border-amber-200/90 bg-amber-50/60 ${compact ? "p-3 space-y-2.5" : "p-3.5 space-y-3"}`}>
-        <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
-            <AlertTriangle className="size-3 text-amber-700" />
-            <span>ĐỀ XUẤT ĐIỀU CHỈNH KHẢ THI</span>
+      <div className={`rounded-2xl border border-stone-200 bg-white ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
+        <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800">
+            <AlertTriangle className="size-4 text-amber-600" />
+            <span>Điều chỉnh ngân sách khả thi</span>
           </span>
-          <span className="text-[10px] font-bold text-amber-900">
-            Điểm khả thi: {card.data.score}/1.0
+          <span className="text-[11px] font-medium text-stone-500">
+            Khả thi: {card.data.score}/1.0
           </span>
         </div>
 
-        <div className={`grid ${compact ? "grid-cols-1" : "grid-cols-2"} gap-2 text-xs`}>
-          <div className="p-2.5 rounded-xl bg-white border border-amber-200/60">
-            <p className="text-[10px] text-stone-500">Phương án 1 (Rút ngắn ngày)</p>
-            <p className="text-xs font-bold text-stone-900 mt-0.5">
+        <div className={`grid ${compact ? "grid-cols-1" : "grid-cols-2"} gap-2.5 text-xs`}>
+          <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+            <p className="text-[11px] text-stone-500">Phương án 1 (Rút gọn số ngày)</p>
+            <p className="text-xs font-bold text-stone-900">
               Ăn đủ chất trong {card.data.realisticDays} ngày
             </p>
             <Button
               size="xs"
-              variant="default"
               onClick={() =>
                 onSendPrompt(
                   `Lên thực đơn ăn đủ chất trong ${card.data.realisticDays} ngày với ${formatVND(
@@ -366,16 +545,16 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
                   )}`
                 )
               }
-              className="w-full mt-2 rounded-lg text-[10px] font-bold h-6 cursor-pointer"
+              className="w-full rounded-lg bg-[#00615f] hover:bg-[#004e4c] text-white text-[11px] font-semibold h-7 cursor-pointer"
             >
               Chọn phương án này
             </Button>
           </div>
 
-          <div className="p-2.5 rounded-xl bg-white border border-amber-200/60">
-            <p className="text-[10px] text-stone-500">Phương án 2 (Đủ 30 ngày)</p>
-            <p className="text-xs font-bold text-[#00615f] mt-0.5">
-              Điều chỉnh lên {formatVND(card.data.recommendedMinTotal)}
+          <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+            <p className="text-[11px] text-stone-500">Phương án 2 (Đủ 30 ngày)</p>
+            <p className="text-xs font-bold text-[#00615f]">
+              Ngân sách tối thiểu {formatVND(card.data.recommendedMinTotal)}
             </p>
             <Button
               size="xs"
@@ -387,7 +566,7 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
                   )}`
                 )
               }
-              className="w-full mt-2 rounded-lg text-[10px] font-bold h-6 cursor-pointer"
+              className="w-full rounded-lg text-[11px] font-semibold h-7 cursor-pointer"
             >
               Chọn phương án này
             </Button>
@@ -397,90 +576,157 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
     );
   }
 
-  // 5. Rich Card: Marketplace Products / Deals List
-  if (card.type === "deals_list" && Array.isArray(card.data)) {
+  // 5. Marketplace Products / Deals List (Real FoodSaver Cards)
+  if (card.type === "deals_list" && Array.isArray(card.data) && card.data.length > 0) {
     return (
-      <div className="rounded-2xl border border-stone-200 bg-white p-3 space-y-2.5 shadow-2xs">
-        <div className="flex items-center justify-between pb-1.5 border-b border-stone-100">
+      <div className="rounded-2xl border border-stone-200 bg-white p-3.5 space-y-3 shadow-2xs">
+        <div className="flex items-center justify-between pb-2 border-b border-stone-100">
           <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
             <Store className="size-3.5 text-[#00615f]" />
-            <span>Sản phẩm gợi ý trên sàn</span>
+            <span>Món ăn đang mở bán trên FoodSaver</span>
           </span>
-          <span className="text-[10px] font-semibold text-[#00615f] bg-emerald-50 px-2 py-0.5 rounded-full">
-            {card.data.length} lựa chọn
+          <Link
+            href="/search"
+            className="text-[11px] font-semibold text-[#00615f] hover:underline"
+          >
+            Xem tất cả ({card.data.length})
+          </Link>
+        </div>
+
+        <div className={`grid ${compact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"} gap-3`}>
+          {card.data.map((deal: any) => {
+            const thumb =
+              Array.isArray(deal.images) && deal.images[0]
+                ? deal.images[0]
+                : getDishImage(deal.title);
+            return (
+              <FoodDealTile
+                key={deal.id}
+                id={deal.id}
+                title={deal.title}
+                imageUrl={thumb}
+                partnerName={deal.partnerName}
+                address={deal.address || deal.pickupAddress}
+                discountPrice={deal.discountPrice}
+                originalPrice={deal.originalPrice}
+                discountPercent={deal.discountPercent}
+                quantity={deal.quantity}
+                pickupStartTime={deal.pickupStartTime}
+                pickupEndTime={deal.pickupEndTime}
+                distanceKm={deal.distanceKm}
+                partnerRating={deal.partnerRating}
+                isVegetarianVerified={deal.isVegetarianVerified}
+                checkoutUrl={deal.checkoutUrl}
+                compact={compact}
+              />
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // 5b. Featured Stores on Marketplace
+  if (card.type === "featured_stores" && Array.isArray(card.data?.stores)) {
+    return (
+      <div className="rounded-2xl border border-stone-200 bg-white p-3.5 space-y-3 shadow-2xs">
+        <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+          <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+            <Store className="size-3.5 text-[#00615f]" />
+            <span>
+              Đối tác nổi bật{card.data.searchedArea ? ` gần ${card.data.searchedArea}` : ""}
+            </span>
+          </span>
+          <span className="text-[11px] font-medium text-stone-500">
+            {card.data.stores.length} cửa hàng
           </span>
         </div>
 
-        <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
-          {card.data.map((deal: any) => {
-            const thumb = Array.isArray(deal.images) && deal.images[0]
-              ? deal.images[0]
-              : getDishImage(deal.title);
-            const storeUrl = `/search?view=stores&q=${encodeURIComponent(deal.partnerName || "")}`;
+        <div className="space-y-3">
+          {card.data.stores.map((store: any) => {
+            const leadImg =
+              store.featuredListings?.[0]?.images?.[0] ||
+              getDishImage(store.featuredListings?.[0]?.title || store.businessName);
             return (
               <div
-                key={deal.id}
-                className="p-2.5 rounded-xl bg-stone-50/90 border border-stone-200/80 flex items-center justify-between gap-3 text-xs"
+                key={store.partnerId}
+                className="p-3 rounded-xl bg-[#f9f3f0]/60 border border-stone-200/80 space-y-2.5 text-xs"
               >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <img
-                    src={thumb}
-                    alt={deal.title}
-                    className="size-12 rounded-xl object-cover border border-stone-200/80 shrink-0"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800";
-                    }}
-                  />
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="font-bold text-stone-900 truncate">{deal.title}</p>
-                      {deal.discountPercent > 0 && (
-                        <span className="text-[10px] font-bold bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
-                          -{deal.discountPercent}%
-                        </span>
-                      )}
-                      {deal.isHighEngagement && (
-                        <span className="text-[10px] font-semibold bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded">
-                          Nổi bật
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-extrabold text-[#00615f]">
-                        {formatVND(deal.discountPrice)}
-                      </span>
-                      {deal.originalPrice > deal.discountPrice && (
-                        <span className="line-through text-stone-400 text-[10px]">
-                          {formatVND(deal.originalPrice)}
-                        </span>
-                      )}
-                      <span className="text-[10px] text-stone-500 truncate">
-                        · {deal.partnerName}
-                        {deal.partnerRating > 0 ? ` (${deal.partnerRating}★)` : ""}
-                        {deal.distanceKm != null ? ` · ${deal.distanceKm} km` : ""}
-                      </span>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={leadImg}
+                      alt={store.businessName}
+                      className="size-12 rounded-xl object-cover border border-stone-200 shrink-0"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = FALLBACK_FOOD_IMG;
+                      }}
+                    />
+                    <div className="min-w-0">
+                      <p className="font-bold text-stone-900 truncate">{store.businessName}</p>
+                      <p className="text-[11px] text-stone-500 truncate mt-0.5">
+                        {store.ratingAvg > 0 ? `${store.ratingAvg} sao (${store.totalReviews}) · ` : ""}
+                        {store.distanceKm != null ? `${store.distanceKm} km · ` : ""}
+                        {store.address}
+                      </p>
                     </div>
                   </div>
-                </div>
-                <div className="flex flex-col gap-1 shrink-0">
-                  <Button
-                    asChild
-                    size="xs"
-                    variant="default"
-                    className="rounded-lg text-[10px] font-bold h-6 px-2.5 cursor-pointer"
-                  >
-                    <Link href={deal.checkoutUrl || `/checkout/${deal.id}`}>Đặt ngay</Link>
-                  </Button>
                   <Button
                     asChild
                     size="xs"
                     variant="outline"
-                    className="rounded-lg text-[10px] font-semibold h-6 px-2 cursor-pointer"
+                    className="rounded-lg text-[11px] font-semibold h-7 px-2.5 shrink-0 bg-white cursor-pointer"
                   >
-                    <Link href={storeUrl}>Xem quán</Link>
+                    <Link href={store.searchUrl || `/search?view=stores&q=${encodeURIComponent(store.businessName)}`}>
+                      Xem quán
+                    </Link>
                   </Button>
                 </div>
+
+                {Array.isArray(store.featuredListings) && store.featuredListings.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    {store.featuredListings.map((item: any) => {
+                      const itemThumb =
+                        Array.isArray(item.images) && item.images[0]
+                          ? item.images[0]
+                          : getDishImage(item.title);
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-stone-200/80"
+                        >
+                          <Link
+                            href={`/listing/${item.id}`}
+                            className="flex items-center gap-2 min-w-0 flex-1 group"
+                          >
+                            <img
+                              src={itemThumb}
+                              alt={item.title}
+                              className="size-9 rounded-md object-cover border border-stone-100 shrink-0"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).src = FALLBACK_FOOD_IMG;
+                              }}
+                            />
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-semibold text-stone-800 group-hover:text-[#00615f] truncate">
+                                {item.title}
+                              </p>
+                              <p className="text-[11px] font-bold text-[#00615f]">
+                                {formatVND(item.discountPrice)}
+                              </p>
+                            </div>
+                          </Link>
+                          <Link
+                            href={item.checkoutUrl || `/checkout/${item.id}`}
+                            className="text-[11px] font-semibold text-white bg-[#00615f] hover:bg-[#004e4c] px-2.5 py-1 rounded-md shrink-0 transition"
+                          >
+                            Đặt
+                          </Link>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -489,76 +735,7 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
     );
   }
 
-  // 5b. Rich Card: Featured Stores on Marketplace
-  if (card.type === "featured_stores" && Array.isArray(card.data?.stores)) {
-    return (
-      <div className="rounded-2xl border border-emerald-200 bg-white p-3 space-y-2.5 shadow-2xs">
-        <div className="flex items-center justify-between pb-1.5 border-b border-stone-100">
-          <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-            <Store className="size-3.5 text-[#00615f]" />
-            <span>
-              Cửa hàng nổi bật{card.data.searchedArea ? ` gần ${card.data.searchedArea}` : ""}
-            </span>
-          </span>
-          <span className="text-[10px] font-semibold text-[#00615f] bg-emerald-50 px-2 py-0.5 rounded-full">
-            {card.data.stores.length} quán
-          </span>
-        </div>
-
-        <div className="space-y-2.5 max-h-80 overflow-y-auto pr-0.5">
-          {card.data.stores.map((store: any) => (
-            <div
-              key={store.partnerId}
-              className="p-2.5 rounded-xl bg-stone-50/90 border border-stone-200/80 space-y-2 text-xs"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-extrabold text-stone-900 truncate">{store.businessName}</p>
-                  <p className="text-[10px] text-stone-500 truncate">
-                    {store.ratingAvg > 0 ? `${store.ratingAvg}★ (${store.totalReviews} đánh giá) · ` : ""}
-                    {store.followers > 0 ? `${store.followers} theo dõi · ` : ""}
-                    {store.distanceKm != null ? `${store.distanceKm} km · ` : ""}
-                    {store.address}
-                  </p>
-                </div>
-                <Button
-                  asChild
-                  size="xs"
-                  variant="outline"
-                  className="rounded-lg text-[10px] font-bold h-6 px-2 shrink-0 cursor-pointer"
-                >
-                  <Link href={store.searchUrl || `/search?view=stores&q=${encodeURIComponent(store.businessName)}`}>
-                    Xem quán
-                  </Link>
-                </Button>
-              </div>
-
-              {Array.isArray(store.featuredListings) && store.featuredListings.length > 0 && (
-                <div className="space-y-1 pl-2 border-l-2 border-emerald-200">
-                  {store.featuredListings.map((item: any) => (
-                    <div key={item.id} className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="truncate font-medium text-stone-800">{item.title}</span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="font-bold text-[#00615f]">{formatVND(item.discountPrice)}</span>
-                        <Link
-                          href={item.checkoutUrl || `/checkout/${item.id}`}
-                          className="text-[10px] font-bold text-white bg-[#00615f] hover:bg-[#089184] px-2 py-0.5 rounded-md"
-                        >
-                          Đặt
-                        </Link>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  // 6. Rich Card: Schedule Preview (Dynamic data-driven from Agent / Tool)
+  // 6. Schedule Preview
   if (card.type === "schedule_preview" && card.data) {
     const firstDaySlots = card.data.schedule?.[0]?.slots || {};
     const slotItems = (["breakfast", "lunch", "dinner", "snack"] as const)
@@ -577,56 +754,74 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
           : null);
 
     return (
-      <div className={`rounded-2xl border border-emerald-300 bg-emerald-50/70 ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-emerald-200/80">
-          <span className="text-xs font-bold text-[#00615f] flex items-center gap-1.5">
-            <CalendarIcon className="size-4" />
+      <div className={`rounded-2xl border border-stone-200 bg-white ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+          <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+            <CalendarIcon className="size-4 text-[#00615f]" />
             <span>{dynamicTitle}</span>
           </span>
           {dynamicBadge && (
-            <span className="text-xs font-bold text-stone-800 bg-white px-2.5 py-0.5 rounded-lg border border-emerald-200">
+            <span className="text-xs font-bold text-[#00615f] bg-[#f9f3f0] px-2.5 py-0.5 rounded-lg border border-stone-200">
               {dynamicBadge}
             </span>
           )}
         </div>
 
         {card.data.budgetSummary && (
-          <p className="text-[11px] text-[#00615f] font-medium">
+          <p className="text-[11px] text-stone-600">
             {card.data.budgetSummary}
           </p>
         )}
 
         {slotItems.length > 0 && (
-          <div className="space-y-1.5">
-            {slotItems.map((slot: any) => (
-              <div
-                key={slot.key}
-                className="px-2.5 py-1.5 rounded-xl bg-white/90 border border-emerald-200/70 flex items-center justify-between gap-2 text-xs"
-              >
-                <span className="truncate">
-                  <span className="font-semibold text-stone-600 mr-1">
-                    {SLOT_LABEL_MAP[slot.key] || slot.key}:
-                  </span>
-                  <span className="font-bold text-stone-900">{slot.name || slot.meal}</span>
-                </span>
-                {slot.cost > 0 && (
-                  <span className="text-[11px] font-bold text-[#00615f] shrink-0">
-                    {formatVND(slot.cost)}
-                  </span>
-                )}
-              </div>
-            ))}
+          <div className="space-y-2">
+            {slotItems.map((slot: any) => {
+              const dishName = slot.name || slot.meal;
+              const dishThumb = getDishImage(dishName, slot.image);
+              const ingredientsText = Array.isArray(slot.ingredients) && slot.ingredients.length > 0
+                ? slot.ingredients.slice(0, 3).join(", ")
+                : null;
+              return (
+                <div
+                  key={slot.key}
+                  className="p-2.5 rounded-xl bg-[#f9f3f0]/60 border border-stone-200/80 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={dishThumb}
+                      alt={dishName}
+                      className="size-11 rounded-lg object-cover border border-stone-200 shrink-0"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = FALLBACK_FOOD_IMG;
+                      }}
+                    />
+                    <div className="min-w-0 space-y-0.5">
+                      <MealSlotBadge slot={slot.key} />
+                      <p className="font-bold text-stone-900 truncate">{dishName}</p>
+                      {ingredientsText && (
+                        <p className="text-[10px] text-stone-500 truncate">{ingredientsText}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {slot.cost > 0 && (
+                      <p className="text-xs font-bold text-[#00615f]">
+                        {formatVND(slot.cost)}
+                      </p>
+                    )}
+                    {slot.calories > 0 && (
+                      <p className="text-[10px] text-stone-500">{slot.calories} kcal</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
-        <p className="text-xs text-stone-700 font-medium">
-          Bạn có muốn lưu thực đơn này vào Lịch ăn tháng không?
-        </p>
-
-        <div className="flex flex-wrap gap-1.5 pt-1">
+        <div className="flex flex-wrap gap-2 pt-1">
           <Button
             size="sm"
-            variant="default"
             onClick={() =>
               onSendPrompt("Áp dụng", {
                 type: "apply_meal_plan",
@@ -634,30 +829,30 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
                 version: card.data.version || 1,
               })
             }
-            className="rounded-xl text-xs font-bold gap-1 shadow-2xs cursor-pointer"
+            className="rounded-xl bg-[#00615f] hover:bg-[#004e4c] text-white text-xs font-semibold gap-1.5 cursor-pointer"
           >
             <CheckCircle2 className="size-3.5" />
-            <span>Áp dụng vào lịch</span>
+            <span>Lưu vào lịch ăn</span>
           </Button>
 
           <Button
             size="sm"
             variant="outline"
             onClick={() => onSendPrompt("Không, đổi món khác")}
-            className="rounded-xl text-xs font-semibold cursor-pointer bg-white hover:bg-stone-50"
+            className="rounded-xl text-xs font-semibold cursor-pointer"
           >
             <X className="size-3.5 text-stone-500" />
-            <span>Không, đổi món khác</span>
+            <span>Đổi món khác</span>
           </Button>
 
           <Button
             size="sm"
             variant="outline"
             onClick={() => onSendPrompt("Xem danh sách nguyên liệu đi chợ")}
-            className="rounded-xl text-xs font-semibold cursor-pointer bg-white hover:bg-stone-50"
+            className="rounded-xl text-xs font-semibold cursor-pointer"
           >
             <ShoppingCart className="size-3.5 text-[#00615f]" />
-            <span>Xem đồ đi chợ</span>
+            <span>Danh sách đi chợ</span>
           </Button>
 
           <Button
@@ -679,13 +874,13 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
   return (
     <>
       {card.type === "rescue_purchase_cards" && card.data && (
-        <div className={`rounded-2xl border border-emerald-300 bg-white ${compact ? "p-3 space-y-2.5" : "p-4 space-y-3"} shadow-2xs`}>
+        <div className={`rounded-2xl border border-stone-200 bg-white ${compact ? "p-3 space-y-2.5" : "p-3.5 space-y-3"} shadow-2xs`}>
           <div className="flex items-center justify-between pb-2 border-b border-stone-100">
-            <span className="text-xs font-bold text-[#00615f]">
-              Gợi ý mua ngay ({card.data.cards?.length || 0} lựa chọn)
+            <span className="text-xs font-bold text-stone-900">
+              Suất ăn phù hợp ({card.data.cards?.length || 0} lựa chọn)
             </span>
             {card.data.constraints?.quantity && (
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700">
                 {card.data.constraints.quantity} phần
               </span>
             )}
@@ -701,55 +896,59 @@ export function ChatRichCard({ card, compact = false, onSendPrompt }: ChatRichCa
             </div>
           )}
 
-          <div className="space-y-2">
-            {(card.data.cards || []).map((c: any) => (
-              <div key={c.id} className="p-3 rounded-xl border border-stone-200 bg-[#f9f3f0]/60 flex flex-col gap-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-extrabold text-stone-900">{c.title}</p>
-                    <p className="text-[11px] text-[#00615f] font-bold">{c.partnerName}</p>
-                    <p className="text-[10px] text-stone-500">{c.pickupAddress}</p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-xs font-black text-[#00615f]">{formatVND(c.totalPayable)}</p>
-                    <p className="text-[10px] text-stone-500">
-                      {formatVND(c.unitPrice)} × {c.quantityRequested}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-stone-600">
-                  <span>
-                    Nhận: {c.pickupStartTime} - {c.pickupEndTime}
-                    {c.distanceKm != null ? ` • ${c.distanceKm} km` : ""}
-                    {c.isVegetarianVerified ? " • Chay xác minh" : ""}
-                  </span>
-                  <Button asChild size="sm" className="h-7 px-3 rounded-xl bg-[#00615f] text-white text-[11px] font-bold">
-                    <Link href={c.checkoutUrl || `/checkout/${c.id}`}>Đặt giữ</Link>
-                  </Button>
-                </div>
-              </div>
-            ))}
+          <div className={`grid ${compact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"} gap-3`}>
+            {(card.data.cards || []).map((c: any) => {
+              const thumb =
+                Array.isArray(c.images) && c.images[0]
+                  ? c.images[0]
+                  : getDishImage(c.title);
+              return (
+                <FoodDealTile
+                  key={c.id}
+                  id={c.id}
+                  title={c.title}
+                  imageUrl={thumb}
+                  partnerName={c.partnerName}
+                  address={c.pickupAddress}
+                  discountPrice={c.totalPayable || c.unitPrice}
+                  originalPrice={c.originalPrice || 0}
+                  pickupStartTime={c.pickupStartTime}
+                  pickupEndTime={c.pickupEndTime}
+                  distanceKm={c.distanceKm}
+                  isVegetarianVerified={c.isVegetarianVerified}
+                  checkoutUrl={c.checkoutUrl}
+                  compact={compact}
+                  extraPriceNote={
+                    c.quantityRequested > 1
+                      ? `${formatVND(c.unitPrice)} × ${c.quantityRequested}`
+                      : undefined
+                  }
+                />
+              );
+            })}
           </div>
         </div>
       )}
 
       {card.type === "rescue_checkout_confirm" && card.data && (
-        <div className={`rounded-2xl border border-emerald-400 bg-emerald-50/70 ${compact ? "p-3 space-y-2" : "p-4 space-y-3"} shadow-2xs`}>
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-black text-[#00615f]">Xác nhận đặt giữ món</span>
-            <span className="text-xs font-black text-[#00615f]">{formatVND(card.data.totalPayable)}</span>
+        <div className={`rounded-2xl border border-[#00615f]/40 bg-white ${compact ? "p-3 space-y-2" : "p-4 space-y-3"} shadow-2xs`}>
+          <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+            <span className="text-xs font-bold text-stone-900">Xác nhận đặt giữ món</span>
+            <span className="text-sm font-extrabold text-[#00615f]">{formatVND(card.data.totalPayable)}</span>
           </div>
-          <p className="text-xs font-bold text-stone-900">{card.data.title}</p>
-          <p className="text-[11px] text-stone-600">
-            {card.data.partnerName} • {card.data.quantity} phần • Khung nhận {card.data.pickupWindow}
-          </p>
+          <div>
+            <p className="text-sm font-bold text-stone-900">{card.data.title}</p>
+            <p className="text-xs text-stone-600 mt-0.5">
+              {card.data.partnerName} · {card.data.quantity} phần · Nhận {card.data.pickupWindow}
+            </p>
+          </div>
           {card.data.priceChanged && (
-            <p className="text-[11px] text-amber-800 font-semibold">
-              Lưu ý: Giá vừa cập nhật từ {formatVND(card.data.oldUnitPrice)} lên {formatVND(card.data.unitPrice)}/phần.
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              Giá vừa cập nhật từ {formatVND(card.data.oldUnitPrice)} lên {formatVND(card.data.unitPrice)}/phần.
             </p>
           )}
-          <Button asChild size="sm" className="w-full rounded-xl bg-[#00615f] text-white text-xs font-bold">
-            <Link href={card.data.checkoutUrl}>Tiếp tục tới bước xác nhận đặt hàng</Link>
+          <Button asChild size="sm" className="w-full rounded-xl bg-[#00615f] hover:bg-[#004e4c] text-white text-xs font-semibold">
+            <Link href={card.data.checkoutUrl}>Tiếp tục xác nhận đặt hàng</Link>
           </Button>
         </div>
       )}

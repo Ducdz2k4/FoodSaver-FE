@@ -32,9 +32,9 @@ export function MealPlannerTabs() {
     },
     {
       href: "/meal-planner/chat",
-      label: "Trợ lý AI tài chính",
+      label: "Tư vấn thực đơn & chi tiêu",
       icon: MessageCircle,
-      badge: "Tư vấn 24/7",
+      badge: "Hỗ trợ 24/7",
       isActive: pathname.startsWith("/meal-planner/chat"),
     },
   ];

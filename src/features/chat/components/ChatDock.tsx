@@ -3,8 +3,8 @@
 import React, { useState, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Bot,
-  Sparkles,
+  UtensilsCrossed,
+  MessageSquare,
   X,
   Minus,
   Maximize2,
@@ -55,24 +55,24 @@ export function ChatDock() {
   // 1. Minimized floating pill
   if (isDockOpen && isDockMinimized) {
     return (
-      <div className="fixed bottom-5 right-5 z-50 animate-in fade-in slide-in-from-bottom-3 duration-200">
-        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-[#00615f] text-white shadow-xl border border-emerald-400/30">
+      <div className="fixed bottom-5 right-5 z-50">
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#00615f] text-white shadow-lg border border-white/15">
           <button
             type="button"
             onClick={() => setIsDockMinimized(false)}
-            className="flex items-center gap-2 text-xs font-bold hover:text-emerald-100 transition cursor-pointer"
+            className="flex items-center gap-2 text-xs font-semibold hover:text-white/90 transition cursor-pointer"
           >
-            <div className="size-6 rounded-full bg-white/20 flex items-center justify-center">
-              <Bot className="size-3.5" />
+            <div className="size-6 rounded-full bg-white/15 flex items-center justify-center">
+              <UtensilsCrossed className="size-3.5" />
             </div>
-            <span>Trợ lý FoodSaver AI</span>
+            <span>Trợ lý FoodSaver</span>
           </button>
           <div className="flex items-center gap-1 pl-1 border-l border-white/20">
             <button
               type="button"
               onClick={() => setIsDockMinimized(false)}
               className="p-1 rounded-full hover:bg-white/20 transition cursor-pointer text-white"
-              title="Phóng to cửa sổ"
+              title="Mở rộng"
             >
               <Maximize2 className="size-3" />
             </button>
@@ -80,7 +80,7 @@ export function ChatDock() {
               type="button"
               onClick={closeDock}
               className="p-1 rounded-full hover:bg-white/20 transition cursor-pointer text-white"
-              title="Đóng chat"
+              title="Đóng"
             >
               <X className="size-3" />
             </button>
@@ -93,24 +93,15 @@ export function ChatDock() {
   // 2. Closed launcher button
   if (!isDockOpen) {
     return (
-      <div className="fixed bottom-5 right-5 z-40 animate-in fade-in zoom-in-95 duration-200">
+      <div className="fixed bottom-5 right-5 z-40">
         <button
           type="button"
           onClick={openDock}
-          aria-label="Mở trợ lý AI FoodSaver"
-          className="group relative flex items-center gap-2.5 px-4 py-3 rounded-full bg-[#00615f] hover:bg-[#004e4c] text-white shadow-xl hover:shadow-2xl transition-all duration-300 hover:scale-105 cursor-pointer border border-emerald-400/40"
+          aria-label="Mở trợ lý FoodSaver"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#00615f] hover:bg-[#004e4c] text-white shadow-lg hover:shadow-xl transition-all cursor-pointer border border-white/15"
         >
-          <div className="relative">
-            <Bot className="size-5 transition-transform duration-300 group-hover:rotate-12" />
-            <span className="absolute -top-1 -right-1 size-2 rounded-full bg-emerald-400 animate-pulse" />
-          </div>
-          <span className="text-xs font-bold tracking-wide">
-            Hỏi Trợ lý AI
-          </span>
-          <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold bg-white/20 px-2 py-0.5 rounded-full">
-            <Sparkles className="size-2.5" />
-            AI
-          </span>
+          <MessageSquare className="size-4" />
+          <span className="text-xs font-semibold">Tư vấn món &amp; chi tiêu</span>
         </button>
       </div>
     );
@@ -118,25 +109,19 @@ export function ChatDock() {
 
   // 3. Open Dock Panel (Desktop popup / Mobile sheet)
   return (
-    <div className="fixed inset-x-2 bottom-2 sm:inset-auto sm:bottom-5 sm:right-5 z-50 flex flex-col w-auto sm:w-[410px] h-[calc(100vh-20px)] sm:h-[580px] max-h-[660px] rounded-3xl bg-white border border-stone-200/90 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-x-2 bottom-2 sm:inset-auto sm:bottom-5 sm:right-5 z-50 flex flex-col w-auto sm:w-[420px] h-[calc(100vh-20px)] sm:h-[600px] max-h-[680px] rounded-2xl bg-white border border-stone-200 shadow-2xl overflow-hidden">
       {/* Dock Header */}
-      <div className="px-4 py-3 border-b border-stone-100 flex items-center justify-between bg-stone-50/70 select-none">
+      <div className="px-4 py-3 border-b border-stone-200/80 flex items-center justify-between bg-white select-none">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="size-8 rounded-xl bg-[#00615f] text-white flex items-center justify-center shadow-2xs shrink-0">
-            <Bot className="size-4" />
+          <div className="size-8 rounded-lg bg-[#00615f] text-white flex items-center justify-center shrink-0">
+            <UtensilsCrossed className="size-4" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h3 className="text-xs font-bold text-stone-900 truncate">
-                Trợ lý FoodSaver
-              </h3>
-              <span className="px-1.5 py-0.2 rounded text-[8px] font-bold bg-emerald-100 text-[#00615f]">
-                AI
-              </span>
-            </div>
-            <p className="text-[10px] text-stone-500 truncate flex items-center gap-1">
-              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Tư vấn thực đơn &amp; chi tiêu</span>
+            <h3 className="text-xs font-bold text-stone-900 truncate">
+              Trợ lý FoodSaver
+            </h3>
+            <p className="text-[11px] text-stone-500 truncate">
+              Gợi ý món &amp; thực đơn tiết kiệm
             </p>
           </div>
         </div>
