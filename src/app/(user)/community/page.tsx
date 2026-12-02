@@ -33,6 +33,7 @@ import {
   BookOpen,
   Check,
 } from "lucide-react";
+import { SimpleUserSelect } from "@/components/user-component/common/UserSelect";
 import {
   useGetCommunityPostsQuery,
   useCreateCommunityPostMutation,
@@ -1111,16 +1112,18 @@ export default function CommunityPage() {
             {/* Sort Selector */}
             <div className="flex items-center gap-2 shrink-0">
               <span className="text-xs text-stone-500 font-medium whitespace-nowrap">Sắp xếp:</span>
-              <select
+              <SimpleUserSelect
+                variant="compact"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-xs font-bold text-stone-800 focus:outline-none focus:border-[#00615f] cursor-pointer"
-              >
-                <option value="hot">🔥 Nổi bật nhất</option>
-                <option value="new">✨ Mới nhất</option>
-                <option value="comments">💬 Nhiều bình luận</option>
-                <option value="bookmarks">🔖 Nhiều lượt lưu</option>
-              </select>
+                onChange={(val) => setSortBy(val as any)}
+                aria-label="Sắp xếp bài viết"
+                options={[
+                  { value: "hot", label: "🔥 Nổi bật nhất" },
+                  { value: "new", label: "✨ Mới nhất" },
+                  { value: "comments", label: "💬 Nhiều bình luận" },
+                  { value: "bookmarks", label: "🔖 Nhiều lượt lưu" },
+                ]}
+              />
             </div>
           </div>
 

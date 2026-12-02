@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Clock, Plus, MessageSquare, Trash2, Loader2, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,11 @@ interface ChatSessionListProps {
 
 export function ChatSessionList({ onSelectSession, compact = false }: ChatSessionListProps) {
   const { isAuthenticated } = useAuth();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+  const showAuthenticated = mounted && isAuthenticated;
   const {
     sessionId,
     sessions,
@@ -47,7 +52,7 @@ export function ChatSessionList({ onSelectSession, compact = false }: ChatSessio
           <Clock className="size-3.5 text-[#00615f]" />
           <span>Lịch sử trò chuyện</span>
         </div>
-        {isAuthenticated ? (
+        {showAuthenticated ? (
           <Button
             size="xs"
             variant="outline"
@@ -65,7 +70,7 @@ export function ChatSessionList({ onSelectSession, compact = false }: ChatSessio
         )}
       </div>
 
-      {!isAuthenticated ? (
+      {!showAuthenticated ? (
         <div className="p-3.5 rounded-xl bg-gradient-to-br from-emerald-50/50 to-stone-50 border border-emerald-100/80 text-center space-y-2.5">
           <div className="size-8 rounded-full bg-emerald-100/70 text-[#00615f] flex items-center justify-center mx-auto">
             <User className="size-4" />

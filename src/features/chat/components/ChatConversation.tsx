@@ -114,6 +114,7 @@ export function ChatConversation({ compact = false }: ChatConversationProps) {
                   )}
 
                   <p
+                    suppressHydrationWarning
                     className={`text-[9px] mt-1 text-right ${
                       msg.role === "assistant" ? "text-stone-400" : "text-emerald-100"
                     }`}

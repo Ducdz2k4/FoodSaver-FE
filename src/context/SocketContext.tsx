@@ -189,7 +189,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
         playDualToneChime();
       }
       toast.success(`🎉 Đã nhận thanh toán đơn #${data?.orderNumber || ""}!`, {
-        description: `Giao dịch ${Number(data?.amount || 0).toLocaleString("vi-VN")}đ đã được xác nhận qua ngân hàng BIDV. Tiền đã vào Escrow ký quỹ an toàn.`,
+        description: `Giao dịch ${Number(data?.amount || 0).toLocaleString("vi-VN")}đ đã được xác nhận qua ngân hàng BIDV. Đơn hàng của bạn đã được bảo vệ an toàn.`,
         duration: 8000,
       });
       dispatch(baseApi.util.invalidateTags(["Order", "PartnerOrder"]));

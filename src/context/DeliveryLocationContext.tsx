@@ -200,8 +200,8 @@ export function DeliveryLocationProvider({ children }: { children: React.ReactNo
       }
 
       setIsLoading(true);
-      // Geocode the text address into coordinates once
-      forwardGeocode(homeAddress, { proximity: [106.695, 10.7769], limit: 1 })
+      // Geocode the text address into coordinates once (without city proximity bias)
+      forwardGeocode(homeAddress, { limit: 1 })
         .then((results) => {
           if (results.length > 0) {
             const first = results[0];
@@ -420,7 +420,7 @@ export function DeliveryLocationProvider({ children }: { children: React.ReactNo
         sessionStorage.removeItem(getStorageKey(user.id));
       }
       setIsLoading(true);
-      forwardGeocode(user.address, { proximity: [106.695, 10.7769], limit: 1 })
+      forwardGeocode(user.address, { limit: 1 })
         .then((results) => {
           if (results.length > 0) {
             setLocation({

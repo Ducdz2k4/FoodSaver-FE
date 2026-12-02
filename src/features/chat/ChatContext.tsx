@@ -20,6 +20,10 @@ import {
   useDeleteChatSessionMutation,
 } from "@/redux/api/mealPlannerApi";
 import { useAuth } from "@/context/AuthContext";
+import { useDeliveryLocation } from "@/context/DeliveryLocationContext";
+import { reverseGeocode } from "@/services/mapboxService";
+import { useAppDispatch } from "@/redux/hooks";
+import { baseApi } from "@/redux/api/baseApi";
 import { toast } from "sonner";
 import { ChatMessage, ChatSessionItem } from "./types";
 import { streamChatMessage } from "./lib/streamChat";
@@ -49,7 +53,7 @@ interface ChatContextValue {
   openDock: () => void;
   closeDock: () => void;
   setIsMemoryModalOpen: (open: boolean) => void;
-  sendMessage: (text: string) => Promise<void>;
+  sendMessage: (text: string, action?: Record<string, any>) => Promise<void>;
   abortStreaming: () => void;
   switchSession: (targetSessionId: string) => Promise<void>;
   createNewSession: () => Promise<void>;
@@ -63,6 +67,8 @@ const ChatContext = createContext<ChatContextValue | undefined>(undefined);
 
 export function ChatProvider({ children }: { children: React.ReactNode }) {
   const { user, token, isAuthenticated, isLoading: isAuthLoading } = useAuth();
+  const { location: deliveryLocation, setSessionLocation } = useDeliveryLocation();
+  const dispatch = useAppDispatch();
 
   // Active chat state
   const [sessionId, setSessionId] = useState<string>("");
@@ -130,9 +136,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       setSessionId("");
       setMessages([DEFAULT_WELCOME_MSG]);
       setIsTyping(false);
+      dispatch(baseApi.util.resetApiState());
     }
     prevUserIdRef.current = currentUserId;
-  }, [user?.id]);
+  }, [user?.id, dispatch]);
 
   // Session lifecycle synchronization
   useEffect(() => {
@@ -224,9 +231,66 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
   // Send message
   const sendMessage = useCallback(
-    async (userText: string) => {
+    async (userText: string, action?: Record<string, any>) => {
       const trimmed = userText.trim();
       if (!trimmed || isTyping) return;
+
+      const clientTurnId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? `turn_${crypto.randomUUID()}`
+          : `turn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+      let requestLocation =
+        deliveryLocation &&
+        Number.isFinite(deliveryLocation.lat) &&
+        Number.isFinite(deliveryLocation.lng)
+          ? {
+              lat: deliveryLocation.lat,
+              lng: deliveryLocation.lng,
+              address: deliveryLocation.address,
+              source: deliveryLocation.source,
+            }
+          : undefined;
+
+      // If still on unconfirmed default location and browser GPS permission is already granted, use live GPS
+      if (
+        (!requestLocation || requestLocation.source === "default") &&
+        typeof navigator !== "undefined" &&
+        navigator.geolocation
+      ) {
+        try {
+          const perm = await navigator.permissions?.query?.({
+            name: "geolocation" as PermissionName,
+          });
+          if (perm?.state === "granted") {
+            const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+              navigator.geolocation.getCurrentPosition(resolve, reject, {
+                enableHighAccuracy: false,
+                timeout: 1500,
+                maximumAge: 60000,
+              })
+            );
+            const gpsLat = pos.coords.latitude;
+            const gpsLng = pos.coords.longitude;
+            const rev = await reverseGeocode(gpsLng, gpsLat).catch(() => null);
+            const gpsAddress = rev?.fullAddress || rev?.name || "Vị trí GPS hiện tại";
+            setSessionLocation({
+              address: gpsAddress,
+              lat: gpsLat,
+              lng: gpsLng,
+              source: "gps",
+            });
+            requestLocation = {
+              lat: gpsLat,
+              lng: gpsLng,
+              address: gpsAddress,
+              source: "gps",
+            };
+          }
+        } catch {
+          // Non-blocking fallback
+        }
+      }
 
       const userMsg: ChatMessage = {
         id: "u_" + Date.now(),
@@ -252,6 +316,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
 
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === botMsgId
+            ? { ...m, clientTurnId, turnStatus: "STREAMING" }
+            : m
+        )
+      );
+
       let streamedReply = "";
       let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -274,21 +346,36 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         await streamChatMessage({
           message: trimmed,
           sessionId,
+          clientTurnId,
+          ...(action ? { action } : {}),
+          location: requestLocation,
           token,
           signal: abortController.signal,
           onToken: (chunk) => {
             streamedReply += chunk;
             scheduleStreamFlush();
           },
-          onDone: ({ richCards, quickSuggestions }) => {
+          onDone: ({ richCards, quickSuggestions, finishReason }) => {
             if (flushTimer !== null) {
               clearTimeout(flushTimer);
               flushTimer = null;
             }
+            const isInterrupted = (finishReason === "length" || finishReason === "early_eof") && streamedReply.trim().length > 0;
+            const nextStatus = isInterrupted ? "INTERRUPTED" : "COMPLETED";
+            const mergedSuggestions = isInterrupted
+              ? ["Viết tiếp", ...(quickSuggestions || []).filter((s) => s !== "Viết tiếp")]
+              : quickSuggestions;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === botMsgId
-                  ? { ...m, content: streamedReply, richCards, quickSuggestions }
+                  ? {
+                      ...m,
+                      content: streamedReply,
+                      richCards,
+                      quickSuggestions: mergedSuggestions,
+                      turnStatus: nextStatus,
+                      finishReason,
+                    }
                   : m
               )
             );
@@ -299,8 +386,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
               refetchSessions();
             }
           },
-          onError: () => {
-            throw new Error("Stream encountered error, requesting fallback");
+          onError: (err) => {
+            throw err || new Error("Stream encountered error");
           },
         });
 
@@ -322,16 +409,49 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {
         if (abortController.signal.aborted) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === botMsgId
+                ? {
+                    ...m,
+                    content: streamedReply || m.content,
+                    turnStatus: "ABORTED",
+                  }
+                : m
+            )
+          );
           setIsTyping(false);
           abortControllerRef.current = null;
           return;
         }
 
-        // Fallback via RTK Query
+        // If stream dropped mid-reply, keep partial text & try recovering server turn or fallback JSON
+        if (streamedReply.trim().length > 0) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === botMsgId
+                ? {
+                    ...m,
+                    content: streamedReply,
+                    turnStatus: "INTERRUPTED",
+                    quickSuggestions: ["Viết tiếp", ...(m.quickSuggestions || [])],
+                  }
+                : m
+            )
+          );
+          setIsTyping(false);
+          abortControllerRef.current = null;
+          return;
+        }
+
+        // Fallback via RTK Query (keeps exact same sessionId, clientTurnId, action, location)
         try {
           const res = await sendMessageMutation({
             message: trimmed,
             sessionId,
+            clientTurnId,
+            ...(action ? { action } : {}),
+            ...(requestLocation ? { location: requestLocation } : {}),
           }).unwrap();
 
           const botReply: ChatMessage = {
@@ -341,6 +461,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             timestamp: new Date(),
             richCards: res.data.richCards,
             quickSuggestions: res.data.quickSuggestions,
+            clientTurnId,
+            turnStatus: res.data.status || "COMPLETED",
+            finishReason: res.data.finishReason,
           };
 
           setMessages((prev) =>
@@ -355,6 +478,17 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           }
           refetchMemory();
         } catch {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === botMsgId
+                ? {
+                    ...m,
+                    content: streamedReply || "Kết nối bị gián đoạn khi xử lý lượt này.",
+                    turnStatus: "FAILED",
+                  }
+                : m
+            )
+          );
           toast.error("Không thể kết nối đến Trợ lý AI. Vui lòng thử lại sau");
         } finally {
           setIsTyping(false);
@@ -368,6 +502,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       token,
       isAuthenticated,
       sendMessageMutation,
+      deliveryLocation,
       refetchMealPlans,
       refetchSessions,
       refetchMemory,

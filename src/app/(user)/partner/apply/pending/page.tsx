@@ -19,6 +19,7 @@ export default function PartnerPendingPage() {
 
   const isVerified = profile?.verificationStatus === "VERIFIED";
   const isRejected = profile?.verificationStatus === "REJECTED";
+  const isSuspended = Boolean(profile?.isSuspended);
   const hasNotApplied = !profile || profile.verificationStatus === "NONE";
 
   useEffect(() => {
@@ -91,14 +92,18 @@ export default function PartnerPendingPage() {
         <div className="bg-white rounded-3xl p-8 border border-stone-200/90 shadow-sm text-center space-y-5 max-w-2xl mx-auto">
           <div
             className={`size-16 rounded-full flex items-center justify-center mx-auto ${
-              isVerified
+              isSuspended
+                ? "bg-rose-100 text-rose-700"
+                : isVerified
                 ? "bg-emerald-100 text-emerald-700"
                 : isRejected
                 ? "bg-rose-100 text-rose-700"
                 : "bg-amber-100 text-amber-700 animate-pulse"
             }`}
           >
-            {isVerified ? (
+            {isSuspended ? (
+              <AlertCircle className="size-8" />
+            ) : isVerified ? (
               <CheckCircle2 className="size-8" />
             ) : isRejected ? (
               <AlertCircle className="size-8" />
@@ -110,7 +115,9 @@ export default function PartnerPendingPage() {
           <div className="space-y-1">
             <span
               className={`text-xs font-bold uppercase tracking-widest block ${
-                isVerified
+                isSuspended
+                  ? "text-rose-700"
+                  : isVerified
                   ? "text-emerald-700"
                   : isRejected
                   ? "text-rose-700"
@@ -118,7 +125,9 @@ export default function PartnerPendingPage() {
               }`}
             >
               Trạng thái:{" "}
-              {isVerified
+              {isSuspended
+                ? "Đang bị tạm đình chỉ hậu kiểm"
+                : isVerified
                 ? "Đã xác thực thành công"
                 : isRejected
                 ? "Bị từ chối xét duyệt"
@@ -126,7 +135,9 @@ export default function PartnerPendingPage() {
             </span>
 
             <h1 className="text-2xl font-black text-[#00615f]">
-              {isVerified
+              {isSuspended
+                ? "Cửa hàng đang bị tạm đình chỉ bán mới"
+                : isVerified
                 ? "Chúc mừng! Bạn đã là đối tác chính thức"
                 : isRejected
                 ? "Hồ sơ của bạn bị từ chối xét duyệt"
@@ -134,13 +145,49 @@ export default function PartnerPendingPage() {
             </h1>
 
             <p className="text-xs sm:text-sm text-stone-600 max-w-md mx-auto">
-              {isVerified
+              {isSuspended
+                ? `Lý do đình chỉ: "${profile?.suspendedReason || "Đang kiểm tra hậu kiểm"}". Phạm vi: ${profile?.suspendedScope || "Tạm ẩn cửa hàng & khóa tạo đơn mới"}.`
+                : isVerified
                 ? "Cơ sở kinh doanh của bạn đã vượt qua thẩm định ATTP và có thể đăng bán món ăn ngay bây giờ."
                 : isRejected
                 ? `Lý do: "${profile?.rejectionReason || "Thiếu giấy tờ hợp lệ"}". Vui lòng chỉnh sửa và nộp lại.`
                 : "Ban Quản Trị FoodSaver đang tiến hành kiểm tra tính hợp lệ của Giấy phép kinh doanh và Chứng nhận Vệ sinh ATTP."}
             </p>
           </div>
+
+          {isSuspended && (
+            <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-left text-xs text-rose-900 space-y-1.5">
+              <div className="font-bold">Tác động hiện tại:</div>
+              <ul className="list-disc pl-4 space-y-1 text-rose-800">
+                <li>Khách hàng không thể đặt đơn mới tại cửa hàng của bạn.</li>
+                <li>
+                  Số đơn hiện hữu cần hoàn tất / đối soát: <strong>{profile?.activeOpenOrdersCount ?? 0}</strong> đơn.
+                </li>
+                {profile?.canRestoreBy && (
+                  <li>
+                    Điều kiện khôi phục: <strong>{profile.canRestoreBy}</strong>
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
+
+          {isRejected && Array.isArray(profile?.verificationHistory?.[0]?.requiredFixFields) &&
+            (profile.verificationHistory[0].requiredFixFields?.length ?? 0) > 0 && (
+              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-left text-xs text-rose-900 space-y-1.5">
+                <div className="font-bold">Các mục BQT yêu cầu bổ sung / sửa:</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {profile.verificationHistory[0].requiredFixFields!.map((field) => (
+                    <span
+                      key={field}
+                      className="px-2 py-0.5 rounded-full bg-white border border-rose-300 font-semibold text-rose-800"
+                    >
+                      {field}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
           {/* Timeline 3 bước */}
           <div className="bg-stone-50 border border-stone-200 p-6 rounded-3xl text-left space-y-4">
@@ -199,8 +246,37 @@ export default function PartnerPendingPage() {
             </div>
           </div>
 
+          {(profile?.verificationHistory?.length ?? 0) > 0 && (
+            <div className="bg-stone-50 border border-stone-200 rounded-2xl p-4 text-left space-y-2">
+              <div className="text-xs font-bold text-stone-800">
+                Lịch sử thẩm định &amp; hậu kiểm ({profile!.verificationHistory!.length} vòng)
+              </div>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                {profile!.verificationHistory!.map((h) => (
+                  <div key={h.id} className="text-[11px] bg-white border border-stone-200 rounded-xl px-3 py-2 flex flex-col gap-0.5">
+                    <div className="flex items-center justify-between font-bold text-stone-800">
+                      <span>Vòng #{h.version} • {h.action}</span>
+                      <span className="text-stone-400 font-normal">
+                        {new Date(h.createdAt).toLocaleString("vi-VN")}
+                      </span>
+                    </div>
+                    {h.reason && <div className="text-stone-600">Ghi chú: {h.reason}</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-            {isVerified ? (
+            {isSuspended ? (
+              <Link
+                href="/partner/dashboard"
+                className="px-6 py-2.5 rounded-full bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs shadow-md transition flex items-center gap-1.5"
+              >
+                <span>Vào Partner Center để đối soát tiền &amp; đơn</span>
+                <ArrowRight className="size-3.5" />
+              </Link>
+            ) : isVerified ? (
               <Link
                 href="/partner/dashboard"
                 className="px-6 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition flex items-center gap-1.5"

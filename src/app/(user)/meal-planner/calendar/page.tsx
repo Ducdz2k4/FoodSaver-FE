@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Calendar as CalendarIcon,
   Flame,
@@ -535,12 +535,25 @@ function DayRescueDealsRadar({
   );
 }
 
-export default function MealCalendarPage() {
+function MealCalendarContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const dateParam = searchParams.get("date");
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());
   const [selectedDay, setSelectedDay] = useState<number | null>(now.getDate());
+
+  useEffect(() => {
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      const [y, m, d] = dateParam.split("-").map(Number);
+      if (y && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        setYear(y);
+        setMonth(m - 1);
+        setSelectedDay(d);
+      }
+    }
+  }, [dateParam]);
   const [hoveredDay, setHoveredDay] = useState<number | null>(null);
 
   // Summary display tab: 'day' | 'month'
@@ -2346,5 +2359,19 @@ export default function MealCalendarPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function MealCalendarPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#f9f3f0] flex items-center justify-center p-4">
+          <Loader2 className="size-6 animate-spin text-[#00615f]" />
+        </div>
+      }
+    >
+      <MealCalendarContent />
+    </Suspense>
   );
 }

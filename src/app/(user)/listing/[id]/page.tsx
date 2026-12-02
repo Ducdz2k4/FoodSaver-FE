@@ -2,7 +2,7 @@
 
 import React, { use } from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, useSearchParams } from "next/navigation";
 import {
   MapPin,
   Clock,
@@ -30,6 +30,10 @@ export default function ListingDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = use(params);
+  const searchParams = useSearchParams();
+  const reqId = searchParams.get("reqId") || "";
+  const surface = searchParams.get("surface") || "";
+  const seenPrice = searchParams.get("seenPrice") || "";
 
   // Fetch real listing from backend API
   const { data: realListing, isLoading } = useGetListingByIdQuery({ id: resolvedParams.id });
@@ -84,7 +88,26 @@ export default function ListingDetailPage({
     ((listing.originalPrice - listing.discountPrice) / listing.originalPrice) * 100
   );
   const isExpired = new Date(listing.expiryAt) <= new Date();
-  const isOutOfStock = (listing?.quantity ?? 0) <= 0 || (listing?.status !== "AVAILABLE" && listing?.status !== "EXPIRING_SOON") || isExpired;
+  const isPartnerUnavailable = listing.partnerIsOpen === false || listing.partnerIsSuspended === true;
+  const isAdminOrSafetyBlocked = Boolean(listing.hiddenByAdmin || listing.safetySuspended);
+  const isOutOfStock =
+    (listing?.quantity ?? 0) <= 0 ||
+    (listing?.status !== "AVAILABLE" && listing?.status !== "EXPIRING_SOON") ||
+    isExpired ||
+    isPartnerUnavailable ||
+    isAdminOrSafetyBlocked ||
+    listing.isPurchasable === false;
+  const unavailableLabel = listing.hiddenByAdmin
+    ? listing.adminTakedownPublicReason || "Món ăn tạm bị gỡ bởi Ban Quản Trị"
+    : listing.safetySuspended
+    ? "Món ăn đang tạm đình chỉ để xác minh An toàn Thực phẩm"
+    : listing.partnerIsSuspended
+    ? "Quán đang bị tạm đình chỉ hoạt động"
+    : listing.partnerIsOpen === false
+    ? "Quán hiện đang tạm nghỉ bán"
+    : isExpired
+    ? "Món Ăn Đã Hết Giờ Giải Cứu"
+    : "Món Ăn Đã Hết Suất";
 
   return (
     <div className="min-h-screen bg-[#f9f3f0] pt-24 pb-32 px-4 sm:px-6 lg:px-8">
@@ -295,20 +318,53 @@ export default function ListingDetailPage({
                   <button
                     type="button"
                     disabled
-                    className="w-full py-3.5 rounded-2xl bg-stone-200 text-stone-500 font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 cursor-not-allowed shadow-none"
+                    className="w-full py-3.5 rounded-2xl bg-stone-200 text-stone-600 font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 cursor-not-allowed shadow-none px-4"
                   >
-                    <AlertTriangle className="w-5 h-5 text-stone-400" />
-                    <span>{isExpired ? "Món Ăn Đã Hết Giờ Giải Cứu" : "Món Ăn Đã Hết Suất"}</span>
+                    <AlertTriangle className="w-5 h-5 text-stone-500 shrink-0" />
+                    <span className="text-center">{unavailableLabel}</span>
                   </button>
                 ) : (
                   <Link
-                    href={`/checkout/${listing.id}`}
+                    href={`/checkout/${listing.id}${
+                      reqId
+                        ? `?reqId=${encodeURIComponent(reqId)}&surface=${encodeURIComponent(surface || "SEARCH")}&seenPrice=${seenPrice || listing.discountPrice}`
+                        : `?seenPrice=${seenPrice || listing.discountPrice}`
+                    }`}
                     className="w-full py-3.5 rounded-2xl bg-[#00615f] hover:bg-[#089184] text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg hover:shadow-xl transition-all active:scale-98"
                   >
                     <ShoppingBag className="w-5 h-5" />
                     <span>Đặt Giữ Món Này Ngay</span>
                   </Link>
                 )}
+
+                {/* Thông tin chay & dị ứng */}
+                <div className="p-3 rounded-2xl bg-[#f9f3f0] border border-stone-200/80 text-[11px] text-stone-600 space-y-1">
+                  <div className="font-bold text-stone-800">
+                    Chế độ ăn & Dị nguyên:
+                  </div>
+                  <div>
+                    {listing.isVegetarianVerified ? (
+                      <span className="text-emerald-700 font-bold">✓ Quán xác nhận món chay</span>
+                    ) : (
+                      <span>Chưa xác nhận nhãn chay chính thức</span>
+                    )}
+                  </div>
+                  <div>
+                    {listing.allergenInfo?.verified ? (
+                      <span>
+                        Thành phần khai báo: Không chứa{" "}
+                        {listing.allergenInfo.freeFrom?.join(", ") || "—"}
+                        {listing.allergenInfo.contains?.length
+                          ? ` • Có chứa: ${listing.allergenInfo.contains.join(", ")}`
+                          : ""}
+                      </span>
+                    ) : (
+                      <span className="text-amber-700 font-semibold">
+                        Chưa đủ thông tin dị ứng — bạn có thể hỏi quán trước khi xác nhận đặt.
+                      </span>
+                    )}
+                  </div>
+                </div>
 
                 <p className="text-center text-[11px] text-stone-400">
                   Thanh toán trực tiếp tại quán khi nhận đồ • Không trừ tiền trước

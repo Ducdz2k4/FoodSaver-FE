@@ -13,10 +13,17 @@ import {
   Eye,
   Plus,
   RotateCcw,
+  Trash2,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useGetMonthMealPlansQuery } from "@/redux/api/mealPlannerApi";
+import { DeliveryHeaderPill } from "@/components/location/DeliveryHeaderPill";
+import {
+  useGetMonthMealPlansQuery,
+  useUpsertChatMemoryMutation,
+  useDeleteChatMemoryMutation,
+} from "@/redux/api/mealPlannerApi";
 import { useChat } from "../ChatContext";
 import { formatVND, getDishImage } from "../lib/chatUtils";
 import { ChatSessionList } from "./ChatSessionList";
@@ -32,7 +39,41 @@ export function ChatWorkspace() {
     isMemoryModalOpen,
     setIsMemoryModalOpen,
     userFacts,
+    refetchMemory,
+    sessionId,
   } = useChat();
+
+  const [upsertMemory, { isLoading: isSavingMemory }] = useUpsertChatMemoryMutation();
+  const [deleteMemory] = useDeleteChatMemoryMutation();
+  const [memKey, setMemKey] = useState("vegetarian_schedule");
+  const [memValue, setMemValue] = useState("");
+
+  const handleSaveMemoryFact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!memValue.trim()) return;
+    try {
+      await upsertMemory({
+        key: memKey,
+        value: memValue.trim(),
+        sessionId: sessionId || undefined,
+      }).unwrap();
+      setMemValue("");
+      refetchMemory();
+      toast.success("Đã cập nhật bộ nhớ cá nhân!");
+    } catch {
+      toast.error("Không thể cập nhật bộ nhớ lúc này");
+    }
+  };
+
+  const handleDeleteMemoryFact = async (key: string) => {
+    try {
+      await deleteMemory({ key, sessionId: sessionId || undefined }).unwrap();
+      refetchMemory();
+      toast.success("Đã xóa thông tin khỏi bộ nhớ AI");
+    } catch {
+      toast.error("Không thể xóa thông tin này");
+    }
+  };
 
   // AI Meal Planner Calendar Query for Interactive Widget
   const now = new Date();
@@ -286,7 +327,7 @@ export function ChatWorkspace() {
         {/* Right Column: Interactive Chat Stream Feed */}
         <div className="lg:col-span-8 flex flex-col h-[680px] rounded-3xl bg-white border border-stone-200/90 shadow-2xs overflow-hidden relative">
           {/* Chat Header */}
-          <div className="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between bg-stone-50/60">
+          <div className="px-5 py-3.5 border-b border-stone-100 flex flex-wrap items-center justify-between gap-2 bg-stone-50/60">
             <div className="flex items-center gap-3">
               <div className="size-9 rounded-xl bg-[#00615f] text-white flex items-center justify-center shadow-2xs">
                 <Bot className="size-5" />
@@ -309,7 +350,8 @@ export function ChatWorkspace() {
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
+              <DeliveryHeaderPill />
               <button
                 type="button"
                 onClick={createNewSession}
@@ -372,17 +414,71 @@ export function ChatWorkspace() {
                     key={fact.key}
                     className="p-3 rounded-xl bg-stone-50 border border-stone-200/80 flex items-center justify-between gap-3 text-xs"
                   >
-                    <div>
-                      <p className="font-bold text-stone-800">{fact.key}</p>
-                      <p className="text-stone-600 mt-0.5">&quot;{fact.value}&quot;</p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="font-bold text-stone-800">{fact.label || fact.key}</p>
+                        {fact.category && (
+                          <span className="text-[10px] font-semibold text-stone-500 bg-white border border-stone-200 px-1.5 py-0.5 rounded">
+                            {fact.category}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-stone-600 mt-0.5 break-words">
+                        &quot;{Array.isArray(fact.value) ? fact.value.join(", ") : fact.value}&quot;
+                      </p>
                     </div>
-                    <span className="text-[10px] font-semibold text-[#00615f] bg-emerald-50 px-2 py-0.5 rounded">
-                      Độ tin cậy: {Math.round((fact.confidence || 0.9) * 100)}%
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMemoryFact(fact.key)}
+                      title="Xóa thông tin này"
+                      className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
                   </div>
                 ))
               )}
             </div>
+
+            <form onSubmit={handleSaveMemoryFact} className="pt-2 border-t border-stone-100 space-y-2">
+              <p className="text-[11px] font-bold text-stone-700">Thêm hoặc cập nhật nhanh:</p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  value={memKey}
+                  onChange={(e) => setMemKey(e.target.value)}
+                  className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-800 focus:outline-none"
+                >
+                  <option value="vegetarian_schedule">Lịch ăn chay định kỳ</option>
+                  <option value="dietary_goal">Mục tiêu ăn uống</option>
+                  <option value="monthly_income">Thu nhập cá nhân</option>
+                  <option value="daily_budget_target">Ngân sách mỗi ngày</option>
+                  <option value="monthly_food_budget">Ngân sách ăn uống tháng</option>
+                  <option value="financial_goal">Mục tiêu tài chính</option>
+                  <option value="allergies">Dị ứng / kiêng kỵ</option>
+                  <option value="disliked_foods">Món không thích</option>
+                  <option value="taste_preference">Khẩu vị</option>
+                  <option value="health_goal">Sức khỏe / thể trạng</option>
+                  <option value="household_size">Số người ăn</option>
+                  <option value="cooking_habit">Thói quen nấu nướng</option>
+                  <option value="preferred_area">Khu vực ưu tiên</option>
+                </select>
+                <input
+                  type="text"
+                  value={memValue}
+                  onChange={(e) => setMemValue(e.target.value)}
+                  placeholder="VD: Ăn chay ngày rằm hằng tháng"
+                  className="flex-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs text-stone-800 focus:outline-none focus:border-[#00615f]"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isSavingMemory || !memValue.trim()}
+                  className="rounded-xl bg-[#00615f] hover:bg-[#089184] text-white px-3 cursor-pointer"
+                >
+                  Lưu
+                </Button>
+              </div>
+            </form>
 
             <div className="pt-2 border-t border-stone-100 flex items-center justify-end">
               <Button

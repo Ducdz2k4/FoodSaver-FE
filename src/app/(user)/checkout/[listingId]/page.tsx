@@ -2,7 +2,7 @@
 
 import React, { use, useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { notFound } from "next/navigation";
 import {
   ArrowLeft,
@@ -29,8 +29,10 @@ import {
   useVerifyCouponMutation,
   useVerifyOrderPaymentMutation,
 } from "@/redux/api/orderApi";
+import { useGetPublicSettingsQuery } from "@/redux/api/admin/adminDashboardApi";
 import { FulfillmentType, PaymentMethod, OrderDTO } from "@/types/contract";
 import { useSocket } from "@/context/SocketContext";
+import { getDiscoverySessionKey } from "@/lib/discoveryTracking";
 import { toast } from "sonner";
 
 export default function CheckoutPage({
@@ -39,9 +41,15 @@ export default function CheckoutPage({
   params: Promise<{ listingId: string }>;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const resolvedParams = use(params);
   const currentUser = useAppSelector((state) => state.auth.user);
   const { socket } = useSocket();
+
+  const reqId = searchParams.get("reqId") || undefined;
+  const surfaceParam = searchParams.get("surface") || (reqId ? "SEARCH" : "DIRECT");
+  const seenPriceParam = searchParams.get("seenPrice") ? Number(searchParams.get("seenPrice")) : null;
+  const qtyParam = searchParams.get("qty") ? Math.max(1, Number(searchParams.get("qty"))) : 1;
 
   const { data: realListing, isLoading: isListingLoading } = useGetListingByIdQuery({
     id: resolvedParams.listingId,
@@ -51,9 +59,10 @@ export default function CheckoutPage({
   const [createOrder, { isLoading: isCreatingOrder }] = useCreateOrderMutation();
   const [estimateShipping] = useEstimateShippingMutation();
 
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState(qtyParam);
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>("PICKUP");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
+  const [selectedPaymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
+  const { data: publicSettings } = useGetPublicSettingsQuery();
 
   // Delivery & Distance (Max 20km)
   const [deliveryAddress, setDeliveryAddress] = useState(currentUser?.address || "");
@@ -228,7 +237,32 @@ export default function CheckoutPage({
   const finalTotalPrice = Math.max(0, itemSubtotal + currentShippingFee - (appliedCoupon?.discountAmount || 0));
   const totalPrice = finalTotalPrice;
   const isExpired = listing?.expiryAt ? new Date(listing.expiryAt) <= new Date() : false;
-  const isOutOfStock = (listing?.quantity ?? 0) <= 0 || (listing?.status !== "AVAILABLE" && listing?.status !== "EXPIRING_SOON") || isExpired;
+  const isCashBlocked = listing.partnerCashOrdersBlocked === true;
+  const paymentMethod = isCashBlocked ? "SYSTEM_QR" : selectedPaymentMethod;
+  const isMaintenanceBlocked = Boolean(publicSettings?.maintenanceMode);
+  const isListingBlocked =
+    Boolean(listing?.hiddenByAdmin || listing?.safetySuspended || listing?.partnerIsSuspended) ||
+    listing?.partnerIsOpen === false ||
+    listing?.isPurchasable === false;
+  const isOutOfStock =
+    (listing?.quantity ?? 0) <= 0 ||
+    (listing?.status !== "AVAILABLE" && listing?.status !== "EXPIRING_SOON") ||
+    isExpired ||
+    isListingBlocked;
+  const isOrderDisabled = isOutOfStock || isMaintenanceBlocked;
+  const blockNoticeText = isMaintenanceBlocked
+    ? `Hệ thống đang ở chế độ bảo trì — tạm dừng nhận đơn hàng mới. Hotline hỗ trợ: ${publicSettings?.supportHotline || "1900 6868"}.`
+    : listing?.hiddenByAdmin
+    ? listing.adminTakedownPublicReason || "Món ăn hiện đã bị Ban Quản Trị tạm gỡ khỏi sàn."
+    : listing?.safetySuspended
+    ? "Món ăn đang tạm đình chỉ để xác minh An toàn Thực phẩm."
+    : listing?.partnerIsSuspended
+    ? "Cửa hàng đang bị tạm đình chỉ hoạt động."
+    : listing?.partnerIsOpen === false
+    ? "Cửa hàng hiện đang tạm nghỉ bán, không nhận đơn mới."
+    : isExpired
+    ? "Món ăn này đã hết hạn sử dụng / hết giờ giải cứu!"
+    : "Món ăn này hiện đã hết suất đặt giữ hoặc tạm thời không khả dụng. Bạn vui lòng quay lại để chọn món ăn khác!";
 
   
   const handleApplyCoupon = async (e: React.FormEvent) => {
@@ -266,7 +300,7 @@ export default function CheckoutPage({
       return;
     }
     setBargainStatus("WAITING");
-    toast.info("Đang gửi yêu cầu chém giá tới cửa hàng qua Socket.IO...");
+    toast.info("Đang gửi đề xuất phí giao hàng tới cửa hàng...");
 
     if (socket) {
       socket.emit("BARGAIN_SHIPPING_REQUEST", {
@@ -290,8 +324,8 @@ export default function CheckoutPage({
 
     if (isCreatingOrder) return;
 
-    if (isOutOfStock) {
-      toast.error(isExpired ? "Món ăn này đã hết hạn sử dụng / hết giờ giải cứu!" : "Món ăn này hiện không còn khả dụng để đặt!", { id: "checkout-order-error" });
+    if (isOrderDisabled) {
+      toast.error(blockNoticeText, { id: "checkout-order-error" });
       return;
     }
 
@@ -315,6 +349,9 @@ export default function CheckoutPage({
         pickupTimeWindow: pickupSlot,
         customerNotes: customerNotes.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
+        sourceRequestId: reqId,
+        sourceSessionKey: getDiscoverySessionKey(currentUser?.id),
+        sourceSurface: surfaceParam,
       }).unwrap();
 
       if (paymentMethod === "SYSTEM_QR") {
@@ -353,6 +390,16 @@ export default function CheckoutPage({
         </div>
 
         <form onSubmit={handleConfirmOrder} className="space-y-6">
+          {seenPriceParam !== null && seenPriceParam !== listing.discountPrice && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center gap-2.5">
+              <AlertCircle className="size-4 text-amber-700 shrink-0" />
+              <span>
+                Giá món ăn vừa được quán cập nhật từ{" "}
+                <strong className="line-through">{seenPriceParam.toLocaleString("vi-VN")}đ</strong>{" "}
+                sang <strong>{listing.discountPrice.toLocaleString("vi-VN")}đ/phần</strong>. Tổng tiền bên dưới tính theo giá mới nhất.
+              </span>
+            </div>
+          )}
           {/* Card 1: Thông tin món ăn & Số lượng */}
           <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200/90 shadow-sm space-y-4">
             <div className="flex items-start gap-4">
@@ -398,13 +445,11 @@ export default function CheckoutPage({
             </div>
           </div>
 
-          {/* Cảnh báo nếu món đã hết suất */}
-          {isOutOfStock && (
+          {/* Cảnh báo nếu món không khả dụng hoặc hệ thống đang bảo trì */}
+          {isOrderDisabled && (
             <div className="p-4 rounded-3xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-bold flex items-center gap-3 animate-in fade-in duration-200">
               <AlertCircle className="size-5 text-rose-600 shrink-0" />
-              <span>
-                Món ăn này hiện đã hết suất đặt giữ hoặc tạm thời không khả dụng. Bạn vui lòng quay lại để chọn món ăn khác!
-              </span>
+              <span>{blockNoticeText}</span>
             </div>
           )}
 
@@ -651,16 +696,17 @@ export default function CheckoutPage({
               >
                 <div className="flex items-center gap-2 mb-1">
                   <QrCode className="size-4" />
-                  <span className="font-extrabold text-sm">Thanh toán trực tuyến (ONLINE - Ký quỹ Escrow)</span>
+                  <span className="font-extrabold text-sm">Thanh toán trực tuyến (Chuyển khoản QR)</span>
                 </div>
                 <p className={`text-xs ${paymentMethod === "SYSTEM_QR" ? "text-emerald-100" : "text-stone-500"}`}>
-                  Tiền được ký quỹ an toàn tại FoodSaver, chỉ giải ngân cho quán khi bạn đã xác nhận nhận hàng.
+                  Tiền được bảo vệ an toàn tại FoodSaver, chỉ chuyển cho quán khi bạn đã xác nhận nhận hàng.
                 </p>
               </button>
 
               <button
                 type="button"
                 onClick={() => setPaymentMethod("COD")}
+                disabled={isCashBlocked}
                 className={`p-4 rounded-2xl border text-left transition ${
                   paymentMethod === "COD"
                     ? "bg-[#00615f] text-white border-[#00615f] shadow-md"
@@ -672,7 +718,7 @@ export default function CheckoutPage({
                   <span className="font-extrabold text-sm">Tiền mặt khi nhận (CASH / COD)</span>
                 </div>
                 <p className={`text-xs ${paymentMethod === "COD" ? "text-emerald-100" : "text-stone-500"}`}>
-                  Thanh toán tiền mặt trực tiếp cho quán khi nhận đồ tại quầy hoặc cho người giao hàng.
+                  {isCashBlocked ? "Quán đang tạm ngừng nhận COD. Vui lòng thanh toán qua QR." : "Thanh toán tiền mặt trực tiếp cho quán khi nhận đồ tại quầy hoặc cho người giao hàng."}
                 </p>
               </button>
             </div>
@@ -695,7 +741,7 @@ export default function CheckoutPage({
                 </div>
                 <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-white border border-emerald-200 px-2.5 py-1 rounded-full shrink-0 shadow-2xs">
                   <ShieldCheck className="size-3 text-emerald-700" />
-                  <span>Ký quỹ Escrow 100%</span>
+                  <span>Bảo vệ giao dịch 100%</span>
                 </span>
               </div>
             )}
@@ -814,7 +860,7 @@ export default function CheckoutPage({
           {/* Submit Button */}
           <button
             type="submit"
-            disabled={isCreatingOrder || isOutOfStock}
+            disabled={isCreatingOrder || isOrderDisabled}
             className="w-full py-4 rounded-2xl bg-[#00615f] hover:bg-[#089184] text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-xl hover:shadow-2xl transition-all active:scale-98 disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
           >
             {isCreatingOrder ? (
@@ -822,10 +868,15 @@ export default function CheckoutPage({
                 <Loader2 className="size-5 animate-spin" />
                 <span>Đang tạo đơn hàng...</span>
               </span>
+            ) : isMaintenanceBlocked ? (
+              <>
+                <AlertCircle className="size-5" />
+                <span>Hệ Thống Đang Bảo Trì (Tạm Dừng Đặt Mới)</span>
+              </>
             ) : isOutOfStock ? (
               <>
                 <AlertCircle className="size-5" />
-                <span>Món Ăn Đã Hết Suất (Không Thể Đặt)</span>
+                <span>Không Thể Đặt Đơn (Món / Quán Tạm Dừng)</span>
               </>
             ) : (
               <>
@@ -877,7 +928,7 @@ export default function CheckoutPage({
                           Thanh toán đơn hàng VietQR
                         </h3>
                         <p className="text-xs sm:text-sm text-stone-500 font-medium">
-                          Mã đơn: <strong className="font-mono text-stone-900">#{paymentModalOrder.orderNumber}</strong> • Ký quỹ Escrow bảo đảm 100%
+                          Mã đơn: <strong className="font-mono text-stone-900">#{paymentModalOrder.orderNumber}</strong> • Bảo vệ thanh toán 100%
                         </p>
                       </div>
                     </div>
@@ -985,7 +1036,7 @@ export default function CheckoutPage({
                       <span className="relative inline-flex rounded-full size-3 bg-emerald-500"></span>
                     </span>
                     <span className="font-semibold text-stone-800 text-[11px] sm:text-xs">
-                      Đang lắng nghe chuyển khoản... Khớp lệnh tức thì 100% qua <strong>Socket.IO Real-time & Polling Backup (2.5s)</strong>
+                      Đang chờ xác nhận chuyển khoản... Hệ thống sẽ tự động cập nhật ngay khi nhận được thanh toán.
                     </span>
                   </div>
                   <span className="text-[10px] font-bold text-emerald-800 bg-white border border-emerald-200 px-2 py-0.5 rounded-full shrink-0 shadow-2xs">

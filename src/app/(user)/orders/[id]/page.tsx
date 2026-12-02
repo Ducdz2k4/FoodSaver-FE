@@ -38,6 +38,7 @@ import {
 } from "@/redux/api/orderApi";
 import { SafetyReportIssueType } from "@/types/contract";
 import { OrderChatModal } from "@/components/common/OrderChatModal";
+import { SimpleUserSelect } from "@/components/user-component/common/UserSelect";
 import { toast } from "sonner";
 import { useSocket } from "@/context/SocketContext";
 
@@ -473,10 +474,10 @@ export default function OrderDetailPage({
                     <CheckCircle2 className="size-8 text-emerald-700 shrink-0" />
                     <div>
                       <h4 className="font-black text-sm sm:text-base text-emerald-900">
-                        ✓ ĐÃ THANH TOÁN THÀNH CÔNG (KÝ QUỸ ESCROW)
+                        ✓ ĐÃ THANH TOÁN THÀNH CÔNG
                       </h4>
                       <p className="text-xs sm:text-sm text-emerald-800 mt-0.5">
-                        Số tiền {order.totalPrice.toLocaleString("vi-VN")}đ đã được thanh toán và bảo vệ bởi FoodSaver Escrow. Tiền chỉ được giải ngân cho quán sau khi bạn nhận món thành công.
+                        Số tiền {order.totalPrice.toLocaleString("vi-VN")}đ đã được thanh toán và bảo vệ bởi FoodSaver. Tiền chỉ được chuyển cho cửa hàng sau khi bạn nhận món thành công.
                       </p>
                     </div>
                   </div>
@@ -490,7 +491,7 @@ export default function OrderDetailPage({
                             <span className="relative inline-flex rounded-full size-2.5 bg-amber-500"></span>
                           </span>
                           <h3 className="font-black text-base sm:text-lg text-stone-900">
-                            Thanh toán VietQR Ký Quỹ Escrow
+                            Thanh toán chuyển khoản VietQR
                           </h3>
                         </div>
                         <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
@@ -588,7 +589,7 @@ export default function OrderDetailPage({
                         <span className="relative inline-flex rounded-full size-2.5 bg-emerald-500"></span>
                       </span>
                       <span className="text-[11px] sm:text-xs">
-                        Tự động xác nhận 100% qua <strong>Socket Real-time & Polling Backup (3s)</strong> khi tài khoản nhận được tiền.
+                        Hệ thống sẽ tự động xác nhận ngay khi nhận được chuyển khoản.
                       </span>
                     </div>
 
@@ -686,7 +687,7 @@ export default function OrderDetailPage({
               <span className="text-stone-500">Phương thức thanh toán:</span>
               <span className="font-bold text-stone-900">
                 {order.paymentMethod === "SYSTEM_QR" || order.paymentMethod === "ONLINE"
-                  ? "Trực tuyến (ONLINE - Ký quỹ Escrow)"
+                  ? "Thanh toán trực tuyến (Chuyển khoản)"
                   : "Tiền mặt khi nhận (CASH / COD)"}
               </span>
             </div>
@@ -857,16 +858,17 @@ export default function OrderDetailPage({
               Vui lòng cho quán biết lý do bạn muốn hủy đơn:
             </p>
 
-            <select
+            <SimpleUserSelect
               value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              className="w-full p-3 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-800"
-            >
-              <option value="Bận đột xuất không kịp nhận">Bận đột xuất không kịp nhận</option>
-              <option value="Phí ship thương lượng chưa phù hợp">Phí ship thương lượng chưa phù hợp</option>
-              <option value="Đặt nhầm món hoặc số lượng">Đặt nhầm món hoặc số lượng</option>
-              <option value="Lý do khác">Lý do khác</option>
-            </select>
+              onChange={setCancelReason}
+              aria-label="Lý do hủy đơn"
+              options={[
+                { value: "Bận đột xuất không kịp nhận", label: "Bận đột xuất không kịp nhận" },
+                { value: "Phí ship thương lượng chưa phù hợp", label: "Phí ship thương lượng chưa phù hợp" },
+                { value: "Đặt nhầm món hoặc số lượng", label: "Đặt nhầm món hoặc số lượng" },
+                { value: "Lý do khác", label: "Lý do khác" },
+              ]}
+            />
 
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -996,18 +998,19 @@ export default function OrderDetailPage({
                 <label className="block text-xs font-bold text-stone-800 mb-1.5">
                   Phân loại sự cố <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <SimpleUserSelect
                   value={safetyIssueType}
-                  onChange={(e) => setSafetyIssueType(e.target.value as SafetyReportIssueType)}
-                  className="w-full p-3 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-                >
-                  <option value="EXPIRED_FOOD">Món ăn đã hết hạn / biến chất</option>
-                  <option value="STRANGE_ODOR_MOLD">Có mùi lạ, dấu hiệu ôi thiu hoặc mốc</option>
-                  <option value="DAMAGED_PACKAGING">Hộp / bao bì rách, hở niêm phong</option>
-                  <option value="FOREIGN_OBJECT">Có dị vật bất thường trong món ăn</option>
-                  <option value="HEALTH_SYMPTOM">Xuất hiện triệu chứng bất thường sau khi dùng</option>
-                  <option value="OTHER">Sự cố an toàn thực phẩm khác</option>
-                </select>
+                  onChange={(val) => setSafetyIssueType(val as SafetyReportIssueType)}
+                  aria-label="Phân loại sự cố"
+                  options={[
+                    { value: "EXPIRED_FOOD", label: "Món ăn đã hết hạn / biến chất" },
+                    { value: "STRANGE_ODOR_MOLD", label: "Có mùi lạ, dấu hiệu ôi thiu hoặc mốc" },
+                    { value: "DAMAGED_PACKAGING", label: "Hộp / bao bì rách, hở niêm phong" },
+                    { value: "FOREIGN_OBJECT", label: "Có dị vật bất thường trong món ăn" },
+                    { value: "HEALTH_SYMPTOM", label: "Xuất hiện triệu chứng bất thường sau khi dùng" },
+                    { value: "OTHER", label: "Sự cố an toàn thực phẩm khác" },
+                  ]}
+                />
               </div>
 
               <div>

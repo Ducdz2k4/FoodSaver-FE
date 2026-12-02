@@ -5,70 +5,44 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Search,
-  MapPin,
-  Clock,
-  Heart,
-  ShieldCheck,
-  Compass,
-  ArrowRight,
   Loader2,
   X,
   Sparkles,
+  Leaf,
+  Users,
+  Wallet,
+  Info,
+  Store,
+  LayoutGrid,
+  MapPin,
+  Clock,
+  ShieldCheck,
+  ChevronRight,
+  Phone,
 } from "lucide-react";
-import { ExpiryCountdown } from "@/components/common/ExpiryCountdown";
-import { FoodSafetyBadge } from "@/components/common/FoodSafetyBadge";
 import { FoodCategory, ListingDTO } from "@/types/contract";
 import { DeliveryHeaderPill } from "@/components/location/DeliveryHeaderPill";
 import { useDeliveryLocation } from "@/context/DeliveryLocationContext";
 import { IMAGES } from "@/constants/images";
-import { useGetListingsQuery } from "@/redux/api/listingApi";
-import { useGetMyFavoritesQuery, useAddFavoriteMutation, useRemoveFavoriteMutation } from "@/redux/api/favoriteApi";
+import { useGetDiscoveryFeedQuery, DiscoverySortBy } from "@/redux/api/discoveryApi";
 import { useAuth } from "@/context/AuthContext";
+import { ListingCard } from "@/components/common/ListingCard";
+import { SimpleUserSelect } from "@/components/user-component/common/UserSelect";
+import { getDiscoverySessionKey } from "@/lib/discoveryTracking";
 import { toast } from "sonner";
 
-// 1. Food Collection Categories with vibrant photography (Image #2)
 const FOOD_COLLECTIONS: {
   id: FoodCategory | "ALL";
   label: string;
   image: string;
   tag: string;
 }[] = [
-  {
-    id: "ALL",
-    label: "Tất cả món",
-    image: IMAGES.collectionAll,
-    tag: "Đầy đủ lựa chọn",
-  },
-  {
-    id: "DRINKS",
-    label: "Đồ uống & Trà",
-    image: IMAGES.collectionDrinks,
-    tag: "Nước ép tươi",
-  },
-  {
-    id: "BAKERY",
-    label: "Bánh mì & Bakery",
-    image: IMAGES.collectionBakery,
-    tag: "Nướng trong ngày",
-  },
-  {
-    id: "COOKED_MEAL",
-    label: "Cơm & Món nóng",
-    image: IMAGES.collectionCookedMeal,
-    tag: "Cơm văn phòng",
-  },
-  {
-    id: "FRUITS",
-    label: "Trái cây & Rau củ",
-    image: IMAGES.collectionFruits,
-    tag: "Tươi mọng",
-  },
-  {
-    id: "GROCERIES",
-    label: "Thực phẩm tiện lợi",
-    image: IMAGES.collectionGroceries,
-    tag: "Cửa hàng tiện lợi",
-  },
+  { id: "ALL", label: "Tất cả món", image: IMAGES.collectionAll, tag: "Đầy đủ lựa chọn" },
+  { id: "DRINKS", label: "Đồ uống & Trà", image: IMAGES.collectionDrinks, tag: "Nước ép tươi" },
+  { id: "BAKERY", label: "Bánh mì & Bakery", image: IMAGES.collectionBakery, tag: "Nướng trong ngày" },
+  { id: "COOKED_MEAL", label: "Cơm & Món nóng", image: IMAGES.collectionCookedMeal, tag: "Cơm văn phòng" },
+  { id: "FRUITS", label: "Trái cây & Rau củ", image: IMAGES.collectionFruits, tag: "Tươi mọng" },
+  { id: "GROCERIES", label: "Thực phẩm tiện lợi", image: IMAGES.collectionGroceries, tag: "Cửa hàng tiện lợi" },
 ];
 
 const PROMO_BANNERS = [
@@ -78,17 +52,17 @@ const PROMO_BANNERS = [
     subtitle: "Giảm đến 70% các món ăn thơm ngon trước giờ đóng cửa",
     tag: "FLASH SALE",
     image: IMAGES.bannerSale70,
-    actionLabel: "Săn deal ngay",
-    filterTab: "BEST_SELLER" as QuickTab,
+    actionLabel: "Xem giá thấp nhất",
+    filterTab: "PRICE_ASC" as QuickTab,
   },
   {
     id: "banner-2",
-    title: "Freeship 0Đ Giờ Vàng",
-    subtitle: "Giao đồ ăn ngon tận tay trong bán kính 20km, sống xanh",
-    tag: "TIẾT KIỆM",
+    title: "Dành Riêng Cho Bạn",
+    subtitle: "Ưu tiên quán quen, đúng khẩu vị và kịp giờ đến lấy",
+    tag: "GỢI Ý THÔNG MINH",
     image: IMAGES.bannerFreeshipEco,
-    actionLabel: "Đặt ship ngay",
-    filterTab: "FAST_DELIVERY" as QuickTab,
+    actionLabel: "Khám phá ngay",
+    filterTab: "FOR_YOU" as QuickTab,
   },
   {
     id: "banner-3",
@@ -101,21 +75,24 @@ const PROMO_BANNERS = [
   },
 ];
 
-// 2. BeFood Quick Filter Tab Options (Image #1)
-type QuickTab = "NEARBY" | "BEST_SELLER" | "URGENT" | "FAST_DELIVERY";
+type QuickTab = "FOR_YOU" | "NEAREST" | "PRICE_ASC" | "EXPIRY" | "BEST_SELLER";
+type ViewMode = "LISTING" | "STORE";
 
-function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(R * c * 10) / 10;
+interface StoreGroup {
+  key: string;
+  partnerId: string;
+  branchId: string | null;
+  storeName: string;
+  address: string;
+  phone?: string;
+  foodSafetyCertUrl?: string;
+  distanceKm?: number;
+  etaMinutes?: number | null;
+  coverImage: string;
+  minPrice: number;
+  maxDiscountPercent: number;
+  totalPortions: number;
+  items: ListingDTO[];
 }
 
 function DiscoverContent() {
@@ -124,126 +101,120 @@ function DiscoverContent() {
   const { user } = useAuth();
   const { location: deliveryLoc } = useDeliveryLocation();
 
+  const sessionKey = useMemo(() => getDiscoverySessionKey(user?.id), [user?.id]);
+
   const [searchTerm, setSearchTerm] = useState(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState<FoodCategory | "ALL">("ALL");
-  const [activeTab, setActiveTab] = useState<QuickTab>("NEARBY");
+  const [activeTab, setActiveTab] = useState<QuickTab>("FOR_YOU");
   const [radiusKm, setRadiusKm] = useState<number>(5);
-  const { data: myFavoriteIds = [] } = useGetMyFavoritesQuery(undefined, { skip: !user });
-  const [addFavorite] = useAddFavoriteMutation();
-  const [removeFavorite] = useRemoveFavoriteMutation();
-  const favoriteSet = useMemo(() => new Set(myFavoriteIds), [myFavoriteIds]);
+  const [quantity, setQuantity] = useState<number>(1);
+  const [maxTotalPrice, setMaxTotalPrice] = useState<number | undefined>(undefined);
+  const [strictVegetarian, setStrictVegetarian] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<ViewMode>("LISTING");
+  const [selectedStoreKey, setSelectedStoreKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialQuery) {
       if (initialQuery === "urgent") {
-        setActiveTab("FAST_DELIVERY");
+        setActiveTab("EXPIRY");
         setSearchTerm("");
-        toast.info("⚡ Đã lọc các món cận date giảm sâu cần giải cứu khẩn cấp do AI đề xuất!");
+        toast.info("Đã lọc các món sắp hết hạn cần giải cứu kịp giờ!");
       } else {
         setSearchTerm(initialQuery);
       }
     }
   }, [initialQuery]);
 
-
-  // Query Backend with RTK Query
-  const { data: realListings, isLoading, isFetching } = useGetListingsQuery({
+  const { data: feedData, isLoading, isFetching } = useGetDiscoveryFeedQuery({
     search: searchTerm.trim() || undefined,
     category: selectedCategory !== "ALL" ? selectedCategory : undefined,
+    lat: deliveryLoc.lat,
+    lng: deliveryLoc.lng,
     radiusKm,
-    sortBy:
-      activeTab === "NEARBY"
-        ? "EXPIRY"
-        : activeTab === "FAST_DELIVERY"
-        ? "URGENCY"
-        : activeTab === "BEST_SELLER"
-        ? "PRICE_ASC"
-        : "EXPIRY",
+    quantity,
+    maxTotalPrice,
+    strictVegetarian: strictVegetarian ? true : undefined,
+    sortBy: activeTab as DiscoverySortBy,
+    surface: "SEARCH",
+    sessionKey,
+    limit: 24,
   });
 
-  const baseListings = useMemo(() => realListings || [], [realListings]);
+  const listings = feedData?.items || [];
+  const relaxations = feedData?.relaxationSuggestions || [];
 
-  // Client-side filtering & sorting for interactive tab feel
-  const processedListings = useMemo(() => {
-    let result = baseListings.map((item) => {
-      const dist =
-        item.distanceKm !== undefined
-          ? item.distanceKm
-          : item.lat && item.lng
-          ? calculateDistanceKm(deliveryLoc.lat, deliveryLoc.lng, item.lat, item.lng)
-          : 1.0;
-      return { ...item, distanceKm: dist };
-    });
-
-    // Filter by text search
-    if (searchTerm.trim()) {
-      const q = searchTerm.toLowerCase();
-      result = result.filter(
-        (item) =>
-          item.title.toLowerCase().includes(q) ||
-          item.partnerName.toLowerCase().includes(q) ||
-          item.description.toLowerCase().includes(q)
-      );
-    }
-
-    // Filter by category
-    if (selectedCategory !== "ALL") {
-      result = result.filter((item) => item.category === selectedCategory);
-    }
-
-    // Filter by radius
-    result = result.filter((item) => (item.distanceKm || 1) <= radiusKm);
-
-    // Apply Quick Tabs (Image #1)
-    if (activeTab === "NEARBY") {
-      result.sort((a, b) => (a.distanceKm || 0) - (b.distanceKm || 0));
-    } else if (activeTab === "BEST_SELLER") {
-      result.sort((a, b) => a.discountPrice - b.discountPrice);
-    } else if (activeTab === "FAST_DELIVERY") {
-      result.sort(
-        (a, b) => new Date(a.expiryAt).getTime() - new Date(b.expiryAt).getTime()
-      );
-    } else if (activeTab === "URGENT") {
-      result.sort((a, b) => (b.urgencyScore || 0) - (a.urgencyScore || 0));
-    }
-
-    return result;
-  }, [baseListings, searchTerm, selectedCategory, radiusKm, activeTab, deliveryLoc.lat, deliveryLoc.lng]);
-
-  const toggleFavorite = async (e: React.MouseEvent, id: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!user) {
-      toast.error("Vui lòng đăng nhập để lưu danh sách yêu thích!");
-      return;
-    }
-    const isCurrentlyFav = favoriteSet.has(id);
-    try {
-      if (isCurrentlyFav) {
-        await removeFavorite(id).unwrap();
-        toast.success("Đã xóa món khỏi danh sách yêu thích");
+  const storeGroups = useMemo<StoreGroup[]>(() => {
+    const map = new Map<string, StoreGroup>();
+    for (const item of listings) {
+      const key = item.branchId || item.partnerId;
+      const discountPct =
+        item.originalPrice > 0
+          ? Math.max(0, Math.round(((item.originalPrice - item.discountPrice) / item.originalPrice) * 100))
+          : 0;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          key,
+          partnerId: item.partnerId,
+          branchId: item.branchId || null,
+          storeName: item.partnerName,
+          address: item.partnerAddress || item.pickupAddress,
+          phone: item.partnerPhone,
+          foodSafetyCertUrl: item.foodSafetyCertUrl,
+          distanceKm: item.distanceKm,
+          etaMinutes: item.etaMinutes,
+          coverImage: item.imageUrls?.[0] || IMAGES.collectionAll,
+          minPrice: item.discountPrice,
+          maxDiscountPercent: discountPct,
+          totalPortions: item.quantity,
+          items: [item],
+        });
       } else {
-        await addFavorite(id).unwrap();
-        toast.success("Đã lưu món vào danh sách yêu thích!");
+        existing.items.push(item);
+        existing.minPrice = Math.min(existing.minPrice, item.discountPrice);
+        existing.maxDiscountPercent = Math.max(existing.maxDiscountPercent, discountPct);
+        existing.totalPortions += item.quantity;
+        if (
+          item.distanceKm !== undefined &&
+          (existing.distanceKm === undefined || item.distanceKm < existing.distanceKm)
+        ) {
+          existing.distanceKm = item.distanceKm;
+        }
       }
-    } catch {
-      toast.error("Không thể cập nhật danh sách yêu thích");
+    }
+    return Array.from(map.values());
+  }, [listings]);
+
+  const activeStoreGroup = useMemo(
+    () => storeGroups.find((g) => g.key === selectedStoreKey) || null,
+    [storeGroups, selectedStoreKey]
+  );
+
+  const handleApplyRelaxation = (s: any) => {
+    if (s.type === "RELAX_BUDGET" && s.suggestedValue) {
+      setMaxTotalPrice(Number(s.suggestedValue));
+      toast.info(`Đã điều chỉnh ngân sách tối đa lên ${Number(s.suggestedValue).toLocaleString("vi-VN")}đ`);
+    } else if (s.type === "RELAX_RADIUS" && s.suggestedValue) {
+      setRadiusKm(Number(s.suggestedValue));
+      toast.info(`Đã mở rộng bán kính lên ${s.suggestedValue} km`);
+    } else if (s.type === "RELAX_MULTIPLE") {
+      setRadiusKm(20);
+      setMaxTotalPrice(undefined);
+      toast.info("Đã mở rộng bán kính 20km và bỏ giới hạn ngân sách");
+    } else if (s.type === "UNVERIFIED_VEGETARIAN_EXISTS") {
+      setStrictVegetarian(false);
+      toast.info("Đã tắt lọc chay nghiêm ngặt để hiển thị thêm món");
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#f9f3f0] pt-24 pb-28 px-4 sm:px-6 lg:px-8">
-      {/* Standardized 7xl Container */}
-      <div className="max-w-7xl mx-auto space-y-7">
-        {/* =========================================================
-            HEADER SEARCH & LOCATION (BeFood Top Bar Style)
-        ========================================================= */}
+    <div className="min-h-screen bg-[#f9f3f0] pt-24 pb-28">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7">
+        {/* Top Search & Location Bar */}
         <div className="bg-white p-4 sm:p-5 rounded-3xl border border-stone-200/90 shadow-sm space-y-3.5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            {/* Interactive Address Delivery Header Pill */}
             <DeliveryHeaderPill />
 
-            {/* Search Input Box (Image #2) */}
             <div className="relative flex-1 max-w-xl">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-stone-400" />
               <input
@@ -264,11 +235,66 @@ function DiscoverContent() {
               )}
             </div>
           </div>
+
+          {/* Constraints Bar: Quantity, Total Budget, Vegetarian */}
+          <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-stone-100 text-xs">
+            <div className="flex items-center gap-1.5 bg-[#f9f3f0] px-3 py-1.5 rounded-xl border border-stone-200">
+              <Users className="size-3.5 text-[#00615f]" />
+              <span className="font-bold text-stone-700">Số phần:</span>
+              <SimpleUserSelect
+                variant="inline"
+                value={String(quantity)}
+                onChange={(val) => setQuantity(Number(val))}
+                aria-label="Số phần"
+                options={[1, 2, 3, 4, 5].map((q) => ({
+                  value: String(q),
+                  label: `${q} phần`,
+                }))}
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 bg-[#f9f3f0] px-3 py-1.5 rounded-xl border border-stone-200">
+              <Wallet className="size-3.5 text-[#00615f]" />
+              <span className="font-bold text-stone-700">Tổng tối đa:</span>
+              <SimpleUserSelect
+                variant="inline"
+                value={maxTotalPrice ? String(maxTotalPrice) : ""}
+                onChange={(val) => setMaxTotalPrice(val ? Number(val) : undefined)}
+                aria-label="Tổng tối đa"
+                options={[
+                  { value: "", label: "Không giới hạn" },
+                  { value: "40000", label: "40.000đ" },
+                  { value: "60000", label: "60.000đ" },
+                  { value: "80000", label: "80.000đ" },
+                  { value: "120000", label: "120.000đ" },
+                  { value: "200000", label: "200.000đ" },
+                ]}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setStrictVegetarian((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold border transition cursor-pointer ${
+                strictVegetarian
+                  ? "bg-emerald-100 text-emerald-900 border-emerald-400"
+                  : "bg-[#f9f3f0] text-stone-600 border-stone-200 hover:bg-stone-100"
+              }`}
+            >
+              <Leaf className="size-3.5" />
+              <span>Chỉ món chay đã xác minh</span>
+            </button>
+
+            {feedData?.locationMeta?.isEstimatedLocation && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-amber-800 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200">
+                <Info className="size-3" />
+                <span>{feedData.locationMeta.locationLabel}</span>
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* =========================================================
-            PANEL SALE OFF & PROMOTIONAL BANNERS (Shopee/Grab Style)
-        ========================================================= */}
+        {/* Promotional Banners */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -278,7 +304,7 @@ function DiscoverContent() {
               </h2>
             </div>
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
-              ⚡ Tiết kiệm đến 70%
+              Tiết kiệm đến 70%
             </span>
           </div>
 
@@ -292,21 +318,16 @@ function DiscoverContent() {
                     window.location.href = banner.href;
                   } else if (banner.filterTab) {
                     setActiveTab(banner.filterTab);
-                    toast.info(`Đã lọc: ${banner.title}`);
+                    toast.info(`Đã chuyển sang: ${banner.title}`);
                   }
                 }}
               >
-                {/* Background Banner Image */}
                 <img
                   src={banner.image}
                   alt={banner.title}
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-80"
                 />
-
-                {/* Dark Gradient Overlay */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
-
-                {/* Content Overlay */}
                 <div className="relative z-10 space-y-1.5">
                   <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow-sm uppercase tracking-wider">
                     {banner.tag}
@@ -317,20 +338,13 @@ function DiscoverContent() {
                   <p className="text-xs text-white/85 line-clamp-1 drop-shadow-sm font-medium">
                     {banner.subtitle}
                   </p>
-
-                  <div className="pt-1 flex items-center gap-1 text-xs font-black text-[#79e4a7] group-hover:translate-x-1 transition-transform">
-                    <span>{banner.actionLabel}</span>
-                    <ArrowRight className="size-3.5" />
-                  </div>
                 </div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* =========================================================
-            BỘ SƯU TẬP MÓN ĂN (Image #2 - Visual Category Collection)
-        ========================================================= */}
+        {/* Category Collections */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
@@ -377,17 +391,15 @@ function DiscoverContent() {
           </div>
         </div>
 
-        {/* =========================================================
-            QUICK FILTER TABS & RADIUS PILLS (Image #1 Style)
-        ========================================================= */}
+        {/* Sort Tabs & Radius Pills */}
         <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-stone-200/90 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Quick Filter Tabs (Image #1: Gần tôi, Bán chạy, Đánh giá, Giao nhanh) */}
           <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto pb-1 sm:pb-0">
             {[
-              { id: "NEARBY", label: "Gần tôi" },
-              { id: "BEST_SELLER", label: "Giá tốt" },
-              { id: "URGENT", label: "Sắp hết hạn" },
-              { id: "FAST_DELIVERY", label: "Giao nhanh & Cận date" },
+              { id: "FOR_YOU", label: "Dành cho bạn" },
+              { id: "NEAREST", label: "Gần nhất" },
+              { id: "PRICE_ASC", label: "Giá thấp" },
+              { id: "EXPIRY", label: "Sắp hết hạn" },
+              { id: "BEST_SELLER", label: "Bán chạy (7 ngày)" },
             ].map((tab) => {
               const isActive = activeTab === tab.id;
               return (
@@ -407,11 +419,8 @@ function DiscoverContent() {
             })}
           </div>
 
-          {/* Bán Kính Radar Pills (1km -> 20km) */}
           <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
-            <span className="text-xs font-bold text-stone-500 hidden sm:inline">
-              Bán kính:
-            </span>
+            <span className="text-xs font-bold text-stone-500 hidden sm:inline">Bán kính:</span>
             {[1, 3, 5, 10, 20].map((km) => (
               <button
                 key={km}
@@ -429,166 +438,334 @@ function DiscoverContent() {
           </div>
         </div>
 
-        {/* =========================================================
-            DANH SÁCH QUÁN & MÓN ĂN QUANH ĐÂY (BeFood / Grab Cards)
-        ========================================================= */}
+        {/* Results Grid / Store Mode */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
-                Quán ngon quanh đây
+                {viewMode === "STORE"
+                  ? "Quán đối tác quanh đây"
+                  : activeTab === "FOR_YOU"
+                  ? "Đề xuất dành cho bạn"
+                  : "Món ăn phù hợp quanh đây"}
               </h2>
               <span className="text-xs font-bold text-stone-500 bg-white px-2.5 py-0.5 rounded-full border border-stone-200">
-                {processedListings.length} địa điểm
+                {viewMode === "STORE"
+                  ? `${storeGroups.length} quán • ${listings.length} món`
+                  : `${feedData?.meta?.total ?? listings.length} lựa chọn khả dụng`}
               </span>
             </div>
 
-            {(isLoading || isFetching) && (
-              <div className="flex items-center gap-1.5 text-xs text-[#00615f] font-bold">
-                <Loader2 className="size-3.5 animate-spin" />
-                <span>Đang đồng bộ...</span>
+            <div className="flex items-center gap-3 self-start sm:self-auto">
+              {(isLoading || isFetching) && (
+                <div className="flex items-center gap-1.5 text-xs text-[#00615f] font-bold">
+                  <Loader2 className="size-3.5 animate-spin" />
+                  <span>Đang đồng bộ...</span>
+                </div>
+              )}
+
+              {/* Segmented Toggle: Theo món | Theo quán */}
+              <div className="inline-flex items-center p-1 rounded-2xl bg-white border border-stone-200 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("LISTING")}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                    viewMode === "LISTING"
+                      ? "bg-[#00615f] text-white shadow-xs"
+                      : "text-stone-600 hover:text-stone-900"
+                  }`}
+                >
+                  <LayoutGrid className="size-3.5" />
+                  <span>Theo món</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("STORE")}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                    viewMode === "STORE"
+                      ? "bg-[#00615f] text-white shadow-xs"
+                      : "text-stone-600 hover:text-stone-900"
+                  }`}
+                >
+                  <Store className="size-3.5" />
+                  <span>Theo quán</span>
+                </button>
               </div>
-            )}
+            </div>
           </div>
 
-          {processedListings.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
-              {processedListings.map((item) => {
-                const discountAmount = Math.max(0, item.originalPrice - item.discountPrice);
-                const discountPercent = Math.round(
-                  (discountAmount / item.originalPrice) * 100
-                );
-                const isFav = favoriteSet.has(item.id);
-
-                return (
-                  <Link
+          {listings.length > 0 ? (
+            viewMode === "LISTING" ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
+                {listings.map((item) => (
+                  <ListingCard
                     key={item.id}
-                    href={`/listing/${item.id}`}
-                    className="group bg-white rounded-3xl border border-stone-200/90 shadow-sm hover:shadow-xl hover:border-emerald-500/40 transition-all duration-300 overflow-hidden flex flex-col justify-between"
+                    listing={item}
+                    tracking={{
+                      requestId: feedData?.requestId,
+                      sessionKey,
+                      surface: "SEARCH",
+                      variant: feedData?.variant,
+                    }}
+                  />
+                ))}
+              </div>
+            ) : (
+              /* Grab-style Store View */
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {storeGroups.map((store) => (
+                  <div
+                    key={store.key}
+                    className="bg-white rounded-3xl border border-stone-200/90 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col"
                   >
-                    {/* Ảnh món + Badges phong cách BeFood */}
-                    <div className="relative aspect-[16/10] overflow-hidden bg-stone-100">
-                      <img
-                        src={item.imageUrls[0]}
-                        alt={item.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-
-                      {/* Tag Giảm đến XX (Image #2) */}
-                      <div className="absolute top-2.5 left-2.5 flex flex-col gap-1 items-start">
-                        <span className="px-2.5 py-1 rounded-xl text-xs font-black bg-rose-500 text-white shadow-md">
-                          Giảm {discountPercent}% ({Math.round(discountAmount / 1000)}k)
-                        </span>
+                    {/* Store Header (Grab-style horizontal layout) */}
+                    <div className="p-4 sm:p-5 flex gap-4 border-b border-stone-100">
+                      <div className="relative size-24 sm:size-28 rounded-2xl overflow-hidden bg-stone-100 shrink-0 border border-stone-200">
+                        <img
+                          src={store.coverImage}
+                          alt={store.storeName}
+                          className="w-full h-full object-cover"
+                        />
+                        {store.maxDiscountPercent > 0 && (
+                          <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-black shadow">
+                            -{store.maxDiscountPercent}%
+                          </span>
+                        )}
                       </div>
 
-                      {/* Nút Trái Tim Yêu Thích */}
+                      <div className="flex-1 min-w-0 flex flex-col justify-between">
+                        <div className="space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="font-black text-base text-stone-900 line-clamp-1">
+                              {store.storeName}
+                            </h3>
+                            {store.foodSafetyCertUrl && (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold shrink-0"
+                                title="Đã xác thực chứng nhận ATTP"
+                              >
+                                <ShieldCheck className="size-3" />
+                                ATTP
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-xs text-stone-500 flex items-start gap-1 line-clamp-1">
+                            <MapPin className="size-3.5 text-[#00615f] shrink-0 mt-0.5" />
+                            <span className="truncate">{store.address}</span>
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-xs">
+                          {store.distanceKm !== undefined && (
+                            <span className="font-bold text-stone-700">
+                              {store.distanceKm} km
+                            </span>
+                          )}
+                          {store.etaMinutes != null && (
+                            <span className="inline-flex items-center gap-1 text-stone-500">
+                              <Clock className="size-3" />
+                              ~{store.etaMinutes} phút
+                            </span>
+                          )}
+                          <span className="text-emerald-700 font-extrabold">
+                            Từ {store.minPrice.toLocaleString("vi-VN")}đ
+                          </span>
+                          <span className="text-[11px] text-stone-500 font-semibold">
+                            • Còn {store.totalPortions} suất
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Preview 2-3 dishes of this store */}
+                    <div className="p-3.5 sm:p-4 bg-stone-50/60 space-y-2 flex-1">
+                      <div className="text-[11px] font-bold text-stone-500 uppercase tracking-wider px-1">
+                        Món đang giải cứu ({store.items.length})
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {store.items.slice(0, 2).map((dish) => (
+                          <Link
+                            key={dish.id}
+                            href={`/listing/${dish.id}${
+                              feedData?.requestId
+                                ? `?reqId=${encodeURIComponent(feedData.requestId)}&surface=SEARCH&seenPrice=${dish.discountPrice}`
+                                : `?seenPrice=${dish.discountPrice}`
+                            }`}
+                            className="flex items-center gap-2.5 p-2 rounded-2xl bg-white border border-stone-200/80 hover:border-[#00615f]/40 hover:shadow-xs transition group"
+                          >
+                            <div className="size-12 rounded-xl overflow-hidden bg-stone-100 shrink-0">
+                              <img
+                                src={dish.imageUrls?.[0] || IMAGES.collectionAll}
+                                alt={dish.title}
+                                className="w-full h-full object-cover group-hover:scale-105 transition"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-stone-900 truncate group-hover:text-[#00615f]">
+                                {dish.title}
+                              </div>
+                              <div className="flex items-baseline gap-1.5 mt-0.5">
+                                <span className="text-xs font-black text-[#00615f]">
+                                  {dish.discountPrice.toLocaleString("vi-VN")}đ
+                                </span>
+                                <span className="text-[10px] text-stone-400 line-through">
+                                  {dish.originalPrice.toLocaleString("vi-VN")}đ
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-stone-500">
+                                Còn {dish.quantity} {dish.unit}
+                              </div>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Footer button -> Open Store Menu Modal */}
+                    <div className="px-4 py-3 bg-white border-t border-stone-100 flex items-center justify-between">
+                      <span className="text-[11px] text-stone-500">
+                        {store.items.length > 2
+                          ? `+${store.items.length - 2} món khác đang mở bán`
+                          : "Nhấn để xem chi tiết thực đơn quán"}
+                      </span>
                       <button
                         type="button"
-                        onClick={(e) => toggleFavorite(e, item.id)}
-                        className="absolute top-2.5 right-2.5 size-7 rounded-full bg-white/90 hover:bg-white text-stone-700 flex items-center justify-center shadow-md transition"
-                        title="Lưu yêu thích"
+                        onClick={() => setSelectedStoreKey(store.key)}
+                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#00615f] hover:bg-[#089184] text-white text-xs font-bold transition cursor-pointer"
                       >
-                        <Heart
-                          className={`size-3.5 ${
-                            isFav ? "text-rose-500 fill-rose-500" : "text-stone-600"
-                          }`}
-                        />
+                        <span>Xem tất cả ({store.items.length} món)</span>
+                        <ChevronRight className="size-3.5" />
                       </button>
-
-                      {/* Badge Countdown: Đóng cửa trong X phút (Image #2) */}
-                      <div className="absolute bottom-2.5 left-2.5">
-                        <ExpiryCountdown expiryAt={item.expiryAt} compact />
-                      </div>
-
-                      {/* Huy hiệu ATTP */}
-                      <div className="absolute bottom-2.5 right-2.5">
-                        <FoodSafetyBadge
-                          certUrl={item.foodSafetyCertUrl}
-                          partnerName={item.partnerName}
-                        />
-                      </div>
                     </div>
-
-                    {/* Nội dung quán & món */}
-                    <div className="p-4 flex flex-col flex-1 justify-between gap-3">
-                      <div className="space-y-1">
-                        {/* Tên Quán */}
-                        <span className="text-xs font-extrabold text-[#00615f] truncate block">
-                          {item.partnerName}
-                        </span>
-
-                        {/* Tên Món Ăn */}
-                        <h3 className="font-extrabold text-stone-900 text-sm sm:text-base line-clamp-1 group-hover:text-[#00615f] transition-colors">
-                          {item.title}
-                        </h3>
-
-                        {/* Rating & Distance (Image #2) */}
-                        <div className="flex items-center gap-1.5 text-xs text-stone-500 pt-0.5">
-                          <span className="flex items-center gap-0.5 text-stone-600 font-semibold">
-                            <MapPin className="size-3 text-stone-400" />
-                            {item.distanceKm != null ? `${item.distanceKm} km` : ""}
-                          </span>
-
-                        </div>
-
-                        {/* Địa chỉ rút gọn */}
-                        <p className="text-[11px] text-stone-400 truncate">
-                          {item.pickupAddress}
-                        </p>
-                      </div>
-
-                      {/* Giá & Nút Đặt */}
-                      <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between">
-                        <div>
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="text-base sm:text-lg font-black text-[#00615f]">
-                              {item.discountPrice.toLocaleString("vi-VN")}đ
-                            </span>
-                            <span className="text-xs text-stone-400 line-through">
-                              {item.originalPrice.toLocaleString("vi-VN")}đ
-                            </span>
-                          </div>
-                          <span className="text-[10px] text-stone-400 font-medium">
-                            Còn {item.quantity} {item.unit}
-                          </span>
-                        </div>
-
-                        <span className="px-3.5 py-1.5 rounded-xl bg-[#00615f] group-hover:bg-[#089184] text-white text-xs font-bold transition flex items-center gap-1 shadow-sm">
-                          <span>Đặt</span>
-                          <ArrowRight className="size-3" />
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
+                  </div>
+                ))}
+              </div>
+            )
           ) : (
-            <div className="bg-white rounded-3xl p-12 text-center border border-stone-200/90 shadow-sm space-y-3 max-w-lg mx-auto">
+            <div className="bg-white rounded-3xl p-10 text-center border border-stone-200/90 shadow-sm space-y-4 max-w-xl mx-auto">
               <div className="size-12 rounded-full bg-stone-100 text-stone-400 flex items-center justify-center mx-auto">
                 <Search className="size-6" />
               </div>
               <h3 className="text-base font-extrabold text-stone-900">
-                Không tìm thấy món ăn nào quanh đây
+                Không có món phù hợp với toàn bộ điều kiện hiện tại
               </h3>
-              <p className="text-xs text-stone-500">
-                Hãy thử mở rộng bán kính lên 10km - 20km hoặc chọn mục &quot;Tất cả món&quot; nhé!
-              </p>
+
+              {relaxations.length > 0 ? (
+                <div className="space-y-2 text-left bg-[#f9f3f0] p-4 rounded-2xl border border-stone-200">
+                  <p className="text-xs font-bold text-stone-700">Gợi ý điều chỉnh để có kết quả:</p>
+                  {relaxations.map((s, idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-2 text-xs text-stone-600">
+                      <span>• {s.message}</span>
+                      {s.field && (
+                        <button
+                          type="button"
+                          onClick={() => handleApplyRelaxation(s)}
+                          className="px-3 py-1 rounded-xl bg-[#00615f] text-white font-bold shrink-0 cursor-pointer hover:bg-[#089184]"
+                        >
+                          Áp dụng
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-stone-500">
+                  Hãy thử mở rộng bán kính lên 10km - 20km hoặc điều chỉnh số phần, ngân sách nhé!
+                </p>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
                   setSearchTerm("");
                   setSelectedCategory("ALL");
                   setRadiusKm(20);
+                  setQuantity(1);
+                  setMaxTotalPrice(undefined);
+                  setStrictVegetarian(false);
                 }}
-                className="mt-2 px-5 py-2.5 rounded-full bg-[#00615f] text-white text-xs font-bold hover:bg-[#089184] transition cursor-pointer"
+                className="px-5 py-2.5 rounded-full bg-[#00615f] text-white text-xs font-bold hover:bg-[#089184] transition cursor-pointer"
               >
-                Đặt lại bộ lọc (Bán kính 20km)
+                Đặt lại bộ lọc mặc định
               </button>
             </div>
           )}
         </div>
       </div>
+
+      {/* Store Menu Modal (Grab-style Store Detail Drawer/Dialog) */}
+      {activeStoreGroup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => setSelectedStoreKey(null)}
+        >
+          <div
+            className="bg-[#f9f3f0] rounded-3xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-stone-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-white p-5 sm:p-6 border-b border-stone-200 flex items-start justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-lg sm:text-xl font-black text-[#00615f]">
+                    {activeStoreGroup.storeName}
+                  </h3>
+                  {activeStoreGroup.foodSafetyCertUrl && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                      <ShieldCheck className="size-3.5" />
+                      Chứng nhận ATTP
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-stone-600 flex items-center gap-1.5">
+                  <MapPin className="size-3.5 text-[#00615f] shrink-0" />
+                  <span>{activeStoreGroup.address}</span>
+                </p>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500 pt-0.5">
+                  {activeStoreGroup.phone && (
+                    <span className="inline-flex items-center gap-1 font-semibold text-stone-700">
+                      <Phone className="size-3 text-[#00615f]" />
+                      {activeStoreGroup.phone}
+                    </span>
+                  )}
+                  {activeStoreGroup.distanceKm !== undefined && (
+                    <span>Cách bạn {activeStoreGroup.distanceKm} km</span>
+                  )}
+                  <span className="font-bold text-emerald-700">
+                    {activeStoreGroup.items.length} món • Còn {activeStoreGroup.totalPortions} suất
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedStoreKey(null)}
+                className="p-2 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 transition cursor-pointer shrink-0"
+                aria-label="Đóng thực đơn quán"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-6 overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {activeStoreGroup.items.map((item) => (
+                  <ListingCard
+                    key={item.id}
+                    listing={item}
+                    tracking={{
+                      requestId: feedData?.requestId,
+                      sessionKey,
+                      surface: "SEARCH",
+                      variant: feedData?.variant,
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -609,4 +786,3 @@ export default function SearchPage() {
     </Suspense>
   );
 }
-

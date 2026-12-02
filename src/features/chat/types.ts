@@ -1,5 +1,7 @@
 export type MessageRole = "user" | "assistant";
 
+export type TurnStatus = "STREAMING" | "COMPLETED" | "INTERRUPTED" | "ABORTED" | "FAILED";
+
 export interface ChatMessage {
   id: string;
   role: MessageRole;
@@ -7,6 +9,9 @@ export interface ChatMessage {
   timestamp: Date;
   richCards?: any;
   quickSuggestions?: string[];
+  clientTurnId?: string;
+  turnStatus?: TurnStatus;
+  finishReason?: string;
 }
 
 export interface ChatSessionItem {

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ExpiryCountdown } from "@/components/common/ExpiryCountdown";
+import { SimpleUserSelect } from "@/components/user-component/common/UserSelect";
 import { ListingDTO, FoodCategory } from "@/types/contract";
 import { useGetListingsQuery } from "@/redux/api/listingApi";
 import { useDeliveryLocation } from "@/context/DeliveryLocationContext";
@@ -806,7 +807,7 @@ export default function FoodMapPage() {
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100/90 text-emerald-800 text-xs font-bold mb-1.5">
               <Compass className="size-3.5" />
-              <span>MAPBOX VECTOR TILES • GEOHASH RADAR</span>
+              <span>BẢN ĐỒ TRỰC TIẾP • QUÉT KHU VỰC</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-[#00615f] tracking-tight">
               Bản đồ món ngon lân cận
@@ -834,16 +835,18 @@ export default function FoodMapPage() {
               <span>Chỉ món cấp bách (&lt; 2h)</span>
             </button>
 
-            <select
+            <SimpleUserSelect
+              variant="compact"
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as any)}
-              className="bg-white border border-stone-200 px-3 py-2 rounded-2xl text-xs font-bold text-stone-800 shadow-sm focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">Tất cả danh mục</option>
-              <option value="BAKERY">Tiệm bánh</option>
-              <option value="COOKED_MEAL">Món nấu chín</option>
-              <option value="DRINKS">Đồ uống</option>
-            </select>
+              onChange={(val) => setCategoryFilter(val as any)}
+              aria-label="Lọc danh mục"
+              options={[
+                { value: "ALL", label: "Tất cả danh mục" },
+                { value: "BAKERY", label: "Tiệm bánh" },
+                { value: "COOKED_MEAL", label: "Món nấu chín" },
+                { value: "DRINKS", label: "Đồ uống" },
+              ]}
+            />
           </div>
         </div>
 

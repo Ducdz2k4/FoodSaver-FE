@@ -14,17 +14,46 @@ import {
   AlertCircle,
   ExternalLink,
   Loader2,
+  Leaf,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useUpdateProfileMutation, useChangePasswordMutation } from "@/redux/api/authApi";
+import {
+  useGetUserPreferencesQuery,
+  useUpdateUserPreferencesMutation,
+  useResetUserPreferencesMutation,
+} from "@/redux/api/discoveryApi";
+import { FoodCategory } from "@/types/contract";
+import { SimpleUserSelect } from "@/components/user-component/common/UserSelect";
 import { toast } from "sonner";
 
 export default function UserProfilePage() {
   const { user } = useAuth();
   const [updateProfileMutation, { isLoading: isUpdatingProfile }] = useUpdateProfileMutation();
   const [changePasswordMutation, { isLoading: isChangingPass }] = useChangePasswordMutation();
+  const { data: userPrefs } = useGetUserPreferencesQuery(undefined, { skip: !user });
+  const [updatePreferences, { isLoading: isSavingPrefs }] = useUpdateUserPreferencesMutation();
+  const [resetPreferences, { isLoading: isResettingPrefs }] = useResetUserPreferencesMutation();
 
-  const [activeTab, setActiveTab] = useState<"PROFILE" | "PARTNER" | "NOTIFICATIONS" | "SECURITY">("PROFILE");
+  const [activeTab, setActiveTab] = useState<"PROFILE" | "PREFERENCES" | "PARTNER" | "NOTIFICATIONS" | "SECURITY">("PROFILE");
+
+  const [prefCategories, setPrefCategories] = useState<FoodCategory[]>([]);
+  const [preferVegetarian, setPreferVegetarian] = useState(false);
+  const [strictVegetarian, setStrictVegetarian] = useState(false);
+  const [prefAllergens, setPrefAllergens] = useState<string[]>([]);
+  const [prefRadiusKm, setPrefRadiusKm] = useState<number>(3);
+  const [travelMode, setTravelMode] = useState<"WALKING" | "MOTORBIKE" | "DRIVING">("DRIVING");
+
+  useEffect(() => {
+    if (!userPrefs) return;
+    setPrefCategories(userPrefs.preferredCategories || []);
+    setPreferVegetarian(Boolean(userPrefs.preferVegetarian));
+    setStrictVegetarian(Boolean(userPrefs.strictVegetarian));
+    setPrefAllergens(userPrefs.allergens || []);
+    setPrefRadiusKm(userPrefs.defaultRadiusKm || 3);
+    setTravelMode(userPrefs.travelMode || "DRIVING");
+  }, [userPrefs]);
 
   // Profile form state
   const [fullName, setFullName] = useState(user?.fullName || user?.full_name || "");
@@ -110,6 +139,19 @@ export default function UserProfilePage() {
           >
             <User className="size-3.5" />
             <span>Thông tin cá nhân</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("PREFERENCES")}
+            className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === "PREFERENCES"
+                ? "bg-[#00615f] text-white shadow-sm"
+                : "bg-white text-stone-600 hover:bg-stone-100"
+            }`}
+          >
+            <Leaf className="size-3.5" />
+            <span>Sở thích & Chế độ ăn</span>
           </button>
 
           <button
@@ -225,6 +267,191 @@ export default function UserProfilePage() {
               </button>
             </div>
           </form>
+        )}
+
+        {/* Tab 1.5: Preferences */}
+        {activeTab === "PREFERENCES" && (
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200/90 shadow-sm space-y-6 animate-in fade-in duration-150">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-stone-900">
+                  Sở thích món ăn & Chế độ ăn uống
+                </h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Dùng cho mục “Dành cho bạn”. Bạn có thể chỉnh sửa hoặc xóa bất kỳ lúc nào; xóa danh mục sẽ bỏ lý do “Bạn đã chọn danh mục này”.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isResettingPrefs}
+                onClick={async () => {
+                  try {
+                    await resetPreferences().unwrap();
+                    setPrefCategories([]);
+                    setPreferVegetarian(false);
+                    setStrictVegetarian(false);
+                    setPrefAllergens([]);
+                    setPrefRadiusKm(3);
+                    setTravelMode("DRIVING");
+                    toast.success("Đã xóa toàn bộ sở thích đã lưu!");
+                  } catch {
+                    toast.error("Không thể xóa sở thích lúc này");
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100 text-xs font-bold cursor-pointer shrink-0"
+              >
+                <Trash2 className="size-3.5" />
+                <span>Xóa sở thích</span>
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <span className="text-xs font-bold text-stone-800 block">Danh mục ưa thích (tín hiệu mềm):</span>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "BAKERY", label: "Bánh mì & Bakery" },
+                    { id: "COOKED_MEAL", label: "Cơm & Món nóng" },
+                    { id: "DRINKS", label: "Đồ uống & Trà" },
+                    { id: "FRUITS", label: "Trái cây & Rau củ" },
+                    { id: "GROCERIES", label: "Thực phẩm tiện lợi" },
+                  ] as { id: FoodCategory; label: string }[]
+                ).map((c) => {
+                  const active = prefCategories.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() =>
+                        setPrefCategories((prev) =>
+                          prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id]
+                        )
+                      }
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        active
+                          ? "bg-[#00615f] text-white border-[#00615f]"
+                          : "bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100"
+                      }`}
+                    >
+                      {c.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-stone-50 border border-stone-200 cursor-pointer">
+                <div>
+                  <strong className="text-xs text-stone-900 block">Ưu tiên món chay</strong>
+                  <span className="text-[11px] text-stone-500">Đẩy món chay xác minh lên cao hơn trong Dành cho bạn</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={preferVegetarian}
+                  onChange={(e) => setPreferVegetarian(e.target.checked)}
+                  className="size-4 accent-[#00615f]"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-stone-50 border border-stone-200 cursor-pointer">
+                <div>
+                  <strong className="text-xs text-stone-900 block">Chỉ ăn chay (Bắt buộc)</strong>
+                  <span className="text-[11px] text-stone-500">Chỉ hiển thị món đã xác nhận nhãn chay</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={strictVegetarian}
+                  onChange={(e) => setStrictVegetarian(e.target.checked)}
+                  className="size-4 accent-[#00615f]"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-stone-800 block">Thành phần cần tránh (Dị ứng):</span>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { key: "peanut", label: "Đậu phộng" },
+                  { key: "seafood", label: "Hải sản" },
+                  { key: "dairy", label: "Sữa" },
+                  { key: "gluten", label: "Gluten" },
+                  { key: "egg", label: "Trứng" },
+                ].map((a) => {
+                  const active = prefAllergens.includes(a.key);
+                  return (
+                    <button
+                      key={a.key}
+                      type="button"
+                      onClick={() =>
+                        setPrefAllergens((prev) =>
+                          prev.includes(a.key) ? prev.filter((x) => x !== a.key) : [...prev, a.key]
+                        )
+                      }
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        active
+                          ? "bg-rose-600 text-white border-rose-600"
+                          : "bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100"
+                      }`}
+                    >
+                      Tránh {a.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-bold text-stone-700 block mb-1">Phương tiện di chuyển mặc định:</label>
+                <SimpleUserSelect
+                  value={travelMode}
+                  onChange={(val) => setTravelMode(val as any)}
+                  options={[
+                    { value: "DRIVING", label: "Xe máy / Ô tô (~25 km/h)" },
+                    { value: "WALKING", label: "Đi bộ (~4.5 km/h)" },
+                  ]}
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-stone-700 block mb-1">Bán kính mặc định ({prefRadiusKm} km):</label>
+                <input
+                  type="range"
+                  min={1}
+                  max={20}
+                  value={prefRadiusKm}
+                  onChange={(e) => setPrefRadiusKm(Number(e.target.value))}
+                  className="w-full accent-[#00615f] mt-2"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={isSavingPrefs}
+                onClick={async () => {
+                  try {
+                    await updatePreferences({
+                      preferredCategories: prefCategories,
+                      preferVegetarian,
+                      strictVegetarian,
+                      allergens: prefAllergens,
+                      defaultRadiusKm: prefRadiusKm,
+                      travelMode,
+                    }).unwrap();
+                    toast.success("Đã lưu sở thích & chế độ ăn uống!");
+                  } catch {
+                    toast.error("Không thể lưu sở thích lúc này");
+                  }
+                }}
+                className="px-6 py-2.5 rounded-2xl bg-[#00615f] hover:bg-[#089184] text-white text-xs font-bold shadow-md transition cursor-pointer"
+              >
+                {isSavingPrefs ? "Đang lưu..." : "Lưu sở thích"}
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Tab 2: Partner Capability */}
