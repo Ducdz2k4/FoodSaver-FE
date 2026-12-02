@@ -21,7 +21,7 @@ const STEPS = [
     step: "03 Khám phá",
     title: "Tìm kiếm & định vị quán gần bạn",
     description:
-      "Khách hàng dễ dàng tìm kiếm món ngon quanh mình theo khoảng cách geohash (tối đa 20km), danh mục và mức độ cấp bách.",
+      "Khách hàng dễ dàng tìm kiếm món ngon quanh mình theo vị trí GPS (tối đa 20km), danh mục và mức độ cấp bách.",
   },
   {
     step: "04 Nhận món",

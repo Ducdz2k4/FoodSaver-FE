@@ -2,32 +2,34 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  border-radius: 14px;
-  border: 1px solid rgba(106, 72, 49, 0.2);
-  background: rgba(255, 255, 255, 0.8);
-  padding: 11px 14px;
+  border-radius: 16px;
+  border: 1px solid #e7e5e4;
+  background-color: #fafaf9;
+  padding: 10px 14px;
+  font-family: inherit;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--ink, #211914);
+  font-weight: 700;
+  line-height: 1.4;
+  color: #1c1917;
   outline: none;
   cursor: pointer;
   user-select: none;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
-  box-shadow: 0 1px 3px rgba(84, 50, 27, 0.04);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
 }
 
 .trigger:hover {
-  background: #ffffff;
-  border-color: rgba(106, 72, 49, 0.35);
+  background-color: #ffffff;
+  border-color: #d6d3d1;
 }
 
 .trigger:focus-visible,
 .trigger[data-state="open"] {
-  border-color: var(--accent-warm, #d98236);
-  background: #ffffff;
-  box-shadow: 0 0 0 3.5px rgba(217, 130, 54, 0.2);
+  border-color: #00615f;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(0, 97, 95, 0.14);
 }
 
 .trigger[data-disabled] {
@@ -36,48 +38,93 @@
   pointer-events: none;
 }
 
+.trigger[data-placeholder] .value {
+  color: #78716c;
+  font-weight: 500;
+}
+
+/* Variants */
+.triggerCompact {
+  width: auto;
+  border-radius: 14px;
+  background-color: #ffffff;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.05);
+}
+
+.triggerInline {
+  width: auto;
+  border: none;
+  border-radius: 8px;
+  background-color: transparent;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #00615f;
+  box-shadow: none;
+  gap: 4px;
+}
+
+.triggerInline:hover {
+  background-color: rgba(0, 97, 95, 0.06);
+}
+
+.triggerInline:focus-visible,
+.triggerInline[data-state="open"] {
+  background-color: rgba(0, 97, 95, 0.08);
+  box-shadow: 0 0 0 2px rgba(0, 97, 95, 0.18);
+}
+
 .value {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .icon {
-  color: var(--ink-muted, rgba(84, 58, 42, 0.55));
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), color 0.2s ease;
+  color: #78716c;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), color 0.18s ease;
   flex-shrink: 0;
+}
+
+.triggerInline .icon {
+  color: #00615f;
 }
 
 .trigger[data-state="open"] .icon {
   transform: rotate(180deg);
-  color: var(--accent-deep, #8b4513);
+  color: #00615f;
 }
 
 /* Dropdown Content */
 .content {
   position: relative;
-  z-index: 1000;
-  min-width: var(--radix-select-trigger-width, 220px);
-  max-height: 280px;
+  z-index: 9999;
+  min-width: max(var(--radix-select-trigger-width, 180px), 170px);
+  max-height: 290px;
   overflow: hidden;
-  border-radius: 18px;
-  border: 1px solid rgba(106, 72, 49, 0.18);
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
-  box-shadow: 0 20px 45px -8px rgba(84, 50, 27, 0.16),
-              0 6px 16px rgba(84, 50, 27, 0.06),
-              inset 0 1px 1.5px rgba(255, 255, 255, 0.95);
+  border-radius: 16px;
+  border: 1px solid rgba(0, 97, 95, 0.14);
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    0 18px 40px -10px rgba(28, 25, 23, 0.16),
+    0 6px 14px -4px rgba(0, 97, 95, 0.08);
   padding: 6px;
-  animation: dropdownFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  transform-origin: top center;
+  font-family: inherit;
+  animation: dropdownFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: var(--radix-select-content-transform-origin, top center);
 }
 
 .content[data-state="closed"] {
-  animation: dropdownFadeOut 0.15s ease;
+  animation: dropdownFadeOut 0.14s ease;
 }
 
 .viewport {
@@ -87,7 +134,7 @@
 }
 
 .viewport::-webkit-scrollbar {
-  width: 6px;
+  width: 5px;
 }
 
 .viewport::-webkit-scrollbar-track {
@@ -95,12 +142,12 @@
 }
 
 .viewport::-webkit-scrollbar-thumb {
-  background: rgb(0 97 95 / 30%);
+  background: rgba(0, 97, 95, 0.25);
   border-radius: 999px;
 }
 
 .viewport::-webkit-scrollbar-thumb:hover {
-  background: rgb(0 97 95 / 55%);
+  background: rgba(0, 97, 95, 0.5);
 }
 
 /* Item */
@@ -109,33 +156,33 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  border-radius: 12px;
-  padding: 9px 14px;
-  font-size: 13.5px;
+  border-radius: 10px;
+  padding: 8.5px 12px;
+  font-family: inherit;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--ink, #211914);
+  color: #292524;
   cursor: pointer;
   user-select: none;
   outline: none;
-  transition: all 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
 }
 
 .item[data-highlighted] {
-  background: rgba(217, 130, 54, 0.12);
-  color: var(--accent-deep, #8b4513);
-  transform: translateX(2px);
+  background-color: rgba(0, 97, 95, 0.08);
+  color: #00615f;
 }
 
 .item[data-state="checked"] {
-  background: linear-gradient(135deg, rgba(217, 130, 54, 0.16), rgba(255, 224, 190, 0.3));
-  color: var(--accent-deep, #8b4513);
+  background-color: rgba(0, 97, 95, 0.12);
+  color: #00615f;
   font-weight: 700;
 }
 
 .item[data-disabled] {
-  opacity: 0.4;
+  opacity: 0.45;
   pointer-events: none;
 }
 
@@ -152,7 +199,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-deep, #8b4513);
+  color: #00615f;
   flex-shrink: 0;
 }
 
@@ -161,16 +208,16 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 24px;
-  background: rgba(255, 255, 255, 0.8);
-  color: var(--ink-soft, rgba(45, 31, 23, 0.72));
+  height: 22px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #57534e;
   cursor: default;
 }
 
 @keyframes dropdownFadeIn {
   from {
     opacity: 0;
-    transform: scale(0.96) translateY(-6px);
+    transform: scale(0.97) translateY(-4px);
   }
   to {
     opacity: 1;
@@ -185,14 +232,13 @@
   }
   to {
     opacity: 0;
-    transform: scale(0.97) translateY(-4px);
+    transform: scale(0.98) translateY(-3px);
   }
 }
 
-
 :global(html body[data-scroll-locked]) {
   overflow: visible !important;
-  overflow-y: scroll !important;
+  overflow-y: auto !important;
   margin-right: 0 !important;
   padding-right: 0 !important;
 }

@@ -5,27 +5,41 @@ import { Select as SelectPrimitive } from "radix-ui";
 import { ChevronDown, Check, ChevronUp } from "lucide-react";
 import styles from "./UserSelect.module.css";
 
+const EMPTY_VALUE_SENTINEL = "__USER_SELECT_EMPTY__";
+
 /* -------------------------------------------------------------------------- */
-/* Low-level Radix UI Primitives with Glassmorphism User Theme                */
+/* Low-level Radix UI Primitives with FoodSaver Emerald Theme                 */
 /* -------------------------------------------------------------------------- */
 
 export const UserSelect = SelectPrimitive.Root;
 export const UserSelectGroup = SelectPrimitive.Group;
 export const UserSelectValue = SelectPrimitive.Value;
 
+export type UserSelectVariant = "default" | "compact" | "inline";
+
 export function UserSelectTrigger({
   className = "",
+  variant = "default",
   children,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Trigger>) {
+}: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
+  variant?: UserSelectVariant;
+}) {
+  const variantClass =
+    variant === "compact"
+      ? styles.triggerCompact
+      : variant === "inline"
+      ? styles.triggerInline
+      : "";
+
   return (
     <SelectPrimitive.Trigger
-      className={`${styles.trigger} ${className}`}
+      className={`${styles.trigger} ${variantClass} ${className}`.trim()}
       {...props}
     >
       <span className={styles.value}>{children}</span>
       <SelectPrimitive.Icon asChild>
-        <ChevronDown size={15} className={styles.icon} />
+        <ChevronDown size={variant === "inline" ? 14 : 15} className={styles.icon} />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -39,9 +53,6 @@ export function UserSelectContent({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   React.useEffect(() => {
-    // Radix UI Select automatically injects data-scroll-locked on body,
-    // which hides all page/layout scrollbars and shifts the entire viewport.
-    // Clean it up immediately on mount and during dropdown lifetime.
     const unlockScroll = () => {
       if (typeof document !== "undefined" && document.body) {
         if (document.body.hasAttribute("data-scroll-locked")) {
@@ -72,7 +83,7 @@ export function UserSelectContent({
       <SelectPrimitive.Content
         position={position}
         sideOffset={sideOffset}
-        className={`${styles.content} ${className}`}
+        className={`${styles.content} ${className}`.trim()}
         {...props}
       >
         <SelectPrimitive.ScrollUpButton className={styles.scrollBtn}>
@@ -96,7 +107,7 @@ export function UserSelectItem({
 }: React.ComponentProps<typeof SelectPrimitive.Item>) {
   return (
     <SelectPrimitive.Item
-      className={`${styles.item} ${className}`}
+      className={`${styles.item} ${className}`.trim()}
       {...props}
     >
       <SelectPrimitive.ItemText>
@@ -116,6 +127,7 @@ export function UserSelectItem({
 export interface UserSelectOption {
   value: string;
   label: React.ReactNode;
+  disabled?: boolean;
 }
 
 export interface SimpleUserSelectProps {
@@ -124,7 +136,9 @@ export interface SimpleUserSelectProps {
   onChange: (value: string) => void;
   options: UserSelectOption[];
   placeholder?: string;
+  variant?: UserSelectVariant;
   className?: string;
+  contentClassName?: string;
   disabled?: boolean;
   "aria-label"?: string;
 }
@@ -135,10 +149,14 @@ export function SimpleUserSelect({
   onChange,
   options,
   placeholder = "Chọn...",
+  variant = "default",
   className = "",
+  contentClassName = "",
   disabled = false,
   "aria-label": ariaLabel,
 }: SimpleUserSelectProps) {
+  const encodedValue = value === "" ? EMPTY_VALUE_SENTINEL : value;
+
   const selectedLabel = React.useMemo(() => {
     const found = options.find((opt) => opt.value === value);
     return found ? found.label : placeholder;
@@ -146,12 +164,15 @@ export function SimpleUserSelect({
 
   return (
     <UserSelect
-      value={value}
-      onValueChange={onChange}
+      value={encodedValue}
+      onValueChange={(nextVal) =>
+        onChange(nextVal === EMPTY_VALUE_SENTINEL ? "" : nextVal)
+      }
       disabled={disabled}
     >
       <UserSelectTrigger
         id={id}
+        variant={variant}
         className={className}
         aria-label={ariaLabel}
       >
@@ -159,9 +180,13 @@ export function SimpleUserSelect({
           {selectedLabel}
         </UserSelectValue>
       </UserSelectTrigger>
-      <UserSelectContent>
+      <UserSelectContent className={contentClassName}>
         {options.map((option) => (
-          <UserSelectItem key={option.value} value={option.value}>
+          <UserSelectItem
+            key={option.value === "" ? EMPTY_VALUE_SENTINEL : option.value}
+            value={option.value === "" ? EMPTY_VALUE_SENTINEL : option.value}
+            disabled={option.disabled}
+          >
             {option.label}
           </UserSelectItem>
         ))}

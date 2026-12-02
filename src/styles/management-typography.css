@@ -1,0 +1,14 @@
+/* Match the portal body and controls rendered through a Radix portal. */
+body:has(.admin-root, .partner-root) {
+  --management-font: var(--font-poppins), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--management-font);
+}
+
+body:has(.admin-root, .partner-root) :is(.font-mono, .font-serif, code, kbd, pre, samp) {
+  font-family: var(--management-font);
+  font-variant-numeric: tabular-nums;
+}
+
+body:has(.admin-root, .partner-root) :is(button, input, select, textarea) {
+  font-family: inherit;
+}

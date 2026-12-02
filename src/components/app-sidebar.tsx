@@ -45,6 +45,11 @@ const data = {
       icon: <ShieldCheckIcon />,
     },
     {
+      title: "Quản lý đối tác",
+      url: "/admin/partners",
+      icon: <UsersIcon />,
+    },
+    {
       title: "Duyệt rút tiền F&B",
       url: "/admin/payouts",
       icon: <CreditCard />,
@@ -73,6 +78,11 @@ const data = {
       title: "Báo cáo phát triển (ESG)",
       url: "/admin/reports",
       icon: <BarChart3 />,
+    },
+    {
+      title: "Đối soát & A/B/C",
+      url: "/admin/discovery-analytics",
+      icon: <Landmark />,
     },
     {
       title: "Giám sát hệ thống",

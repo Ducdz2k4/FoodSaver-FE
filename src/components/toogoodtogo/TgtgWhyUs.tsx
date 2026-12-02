@@ -1,15 +1,30 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
 import { ArrowRight, Sparkles, Loader2 } from "lucide-react";
 import { ListingCard } from "@/components/common/ListingCard";
-import { useGetListingsQuery } from "@/redux/api/listingApi";
+import { useGetDiscoveryFeedQuery } from "@/redux/api/discoveryApi";
+import { useDeliveryLocation } from "@/context/DeliveryLocationContext";
+import { useAuth } from "@/context/AuthContext";
+import { getDiscoverySessionKey } from "@/lib/discoveryTracking";
 
 export function TgtgWhyUs() {
-  const { data: realListings, isLoading } = useGetListingsQuery({ limit: 8 });
+  const { user } = useAuth();
+  const { location } = useDeliveryLocation();
+  const sessionKey = useMemo(() => getDiscoverySessionKey(user?.id), [user?.id]);
 
-  const listings = realListings || [];
+  const { data: feedData, isLoading } = useGetDiscoveryFeedQuery({
+    surface: "HOME",
+    sortBy: "FOR_YOU",
+    lat: location.lat,
+    lng: location.lng,
+    radiusKm: 10,
+    limit: 8,
+    sessionKey,
+  });
+
+  const listings = feedData?.items || [];
 
   return (
     <section id="listings" className="py-16 sm:py-24 bg-[#f9f3f0] text-[#252d2d] relative">
@@ -19,13 +34,13 @@ export function TgtgWhyUs() {
           <div className="space-y-2.5">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100/80 text-emerald-800 text-xs font-bold tracking-wide">
               <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-              <span>SẮP HẾT HẠN • ĐÃ KIỂM ĐỊNH AN TOÀN ATTP</span>
+              <span>DÀNH CHO BẠN • KỊP GIỜ NHẬN & ĐÃ KIỂM ĐỊNH ATTP</span>
             </div>
             <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-[#00615f]">
               Món ngon đang chờ giải cứu
             </h2>
             <p className="text-sm text-stone-600 max-w-xl">
-              Thực phẩm ngon chuẩn vị từ các tiệm bánh, nhà hàng và cửa hàng tiện lợi đối tác. Giảm giá 50–75% trong những giờ vàng cuối cùng.
+              Gợi ý theo mức độ phù hợp, khoảng cách và thời gian kịp đến lấy từ các tiệm bánh, nhà hàng đối tác.
             </p>
           </div>
 
@@ -45,15 +60,24 @@ export function TgtgWhyUs() {
         </div>
 
         {/* Listings Grid */}
-        {isLoading && !realListings ? (
+        {isLoading && !feedData ? (
           <div className="flex items-center justify-center p-12 text-stone-500 gap-2">
             <Loader2 className="size-6 animate-spin text-[#00615f]" />
-            <span className="text-sm font-bold">Đang tải món ăn giải cứu gần bạn...</span>
+            <span className="text-sm font-bold">Đang xếp hạng món ăn phù hợp gần bạn...</span>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-7">
             {listings.map((item) => (
-              <ListingCard key={item.id} listing={item} />
+              <ListingCard
+                key={item.id}
+                listing={item}
+                tracking={{
+                  requestId: feedData?.requestId,
+                  sessionKey,
+                  surface: "HOME",
+                  variant: feedData?.variant,
+                }}
+              />
             ))}
           </div>
         )}
@@ -61,4 +85,3 @@ export function TgtgWhyUs() {
     </section>
   );
 }
-

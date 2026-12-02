@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useRef } from "react";
-import { UploadCloud, Loader2, X, Image as ImageIcon } from "lucide-react";
+import React, { useEffect, useRef } from "react";
+import { UploadCloud, Loader2, X } from "lucide-react";
 import { useUploadImageMutation } from "@/redux/api/uploadApi";
 import { toast } from "sonner";
 
 interface Props {
   value?: string;
   onChange: (url: string) => void;
+  onFileSelect?: (file: File | null, previewUrl: string) => void;
+  deferUpload?: boolean;
   label?: string;
   folder?: string;
   aspectRatio?: "video" | "square" | "portrait";
@@ -16,12 +18,30 @@ interface Props {
 export const ImageUploadInput: React.FC<Props> = ({
   value,
   onChange,
+  onFileSelect,
+  deferUpload = true,
   label,
   folder = "foodsaver/uploads",
   aspectRatio = "video",
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastBlobUrlRef = useRef<string | null>(null);
   const [uploadImage, { isLoading }] = useUploadImageMutation();
+
+  useEffect(() => {
+    return () => {
+      if (lastBlobUrlRef.current) {
+        URL.revokeObjectURL(lastBlobUrlRef.current);
+      }
+    };
+  }, []);
+
+  const revokePreviousBlob = () => {
+    if (lastBlobUrlRef.current) {
+      URL.revokeObjectURL(lastBlobUrlRef.current);
+      lastBlobUrlRef.current = null;
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -33,6 +53,18 @@ export const ImageUploadInput: React.FC<Props> = ({
       return;
     }
 
+    if (deferUpload) {
+      revokePreviousBlob();
+      const previewUrl = URL.createObjectURL(file);
+      lastBlobUrlRef.current = previewUrl;
+      onChange(previewUrl);
+      onFileSelect?.(file, previewUrl);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      return;
+    }
+
     const formData = new FormData();
     formData.append("image", file);
     formData.append("folder", folder);
@@ -40,7 +72,8 @@ export const ImageUploadInput: React.FC<Props> = ({
     try {
       const res = await uploadImage(formData).unwrap();
       onChange(res.url);
-      toast.success("Tải ảnh lên Cloudinary thành công!");
+      onFileSelect?.(null, res.url);
+      toast.success("Tải ảnh lên thành công!");
     } catch (err: any) {
       toast.error(err?.data?.message || "Tải ảnh thất bại. Vui lòng thử lại!");
     } finally {
@@ -48,6 +81,12 @@ export const ImageUploadInput: React.FC<Props> = ({
         fileInputRef.current.value = "";
       }
     }
+  };
+
+  const handleRemove = () => {
+    revokePreviousBlob();
+    onChange("");
+    onFileSelect?.(null, "");
   };
 
   const aspectClass =
@@ -80,6 +119,11 @@ export const ImageUploadInput: React.FC<Props> = ({
             alt="Uploaded preview"
             className="w-full h-full object-cover"
           />
+          {value.startsWith("blob:") && (
+            <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-amber-500/90 text-white text-[10px] font-bold shadow">
+              Đã lưu tạm • Sẽ tải lên khi gửi
+            </span>
+          )}
           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
             <button
               type="button"
@@ -91,7 +135,7 @@ export const ImageUploadInput: React.FC<Props> = ({
             </button>
             <button
               type="button"
-              onClick={() => onChange("")}
+              onClick={handleRemove}
               className="p-1.5 rounded-xl bg-rose-600 text-white hover:bg-rose-700 shadow transition"
               title="Xóa ảnh"
             >
@@ -107,7 +151,7 @@ export const ImageUploadInput: React.FC<Props> = ({
           {isLoading ? (
             <div className="flex flex-col items-center gap-2 text-[#00615f]">
               <Loader2 className="size-6 animate-spin" />
-              <span className="text-xs font-bold">Đang tải ảnh lên Cloudinary...</span>
+              <span className="text-xs font-bold">Đang tải ảnh lên...</span>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-1.5 text-stone-500">

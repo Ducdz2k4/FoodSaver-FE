@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useGetPublicSettingsQuery } from "@/redux/api/admin/adminDashboardApi";
 import {
   FooterLinkedInIcon,
   FooterInstagramIcon,
@@ -14,6 +15,11 @@ import {
 } from "./TgtgIcons";
 
 export function TgtgFooter() {
+  const { data: settings } = useGetPublicSettingsQuery();
+  const appName = settings?.appName || "FoodSaver";
+  const supportHotline = settings?.supportHotline || "1900 6868";
+  const adminEmail = settings?.adminEmail || "admin@foodsaver.vn";
+
   return (
     <footer className="bg-[#00615f] text-white overflow-hidden select-none">
       {/* Upper Footer Section */}
@@ -24,14 +30,14 @@ export function TgtgFooter() {
             <div className="relative size-12 rounded-full overflow-hidden border border-white/30 bg-white shadow-sm">
               <Image
                 src="/images/logoFS.png"
-                alt="FoodSaver Logo"
+                alt={`${appName} Logo`}
                 fill
                 sizes="48px"
                 className="object-cover"
               />
             </div>
             <span className="font-black text-xl tracking-tight text-white uppercase">
-              FOODSAVER
+              {appName}
             </span>
           </div>
 
@@ -150,8 +156,11 @@ export function TgtgFooter() {
           </div>
 
           {/* Exact required legal line */}
-          <p className="text-xs text-[#dee3e3]/75 pt-2">
-            © 2026 FoodSaver. A student project, International School, Duy Tan University.
+          <p className="text-xs text-[#dee3e3]/85 pt-1">
+            Hotline hỗ trợ: <span className="font-bold text-white">{supportHotline}</span> • Email: <span className="font-bold text-white">{adminEmail}</span>
+          </p>
+          <p className="text-xs text-[#dee3e3]/75 pt-1">
+            © 2026 {appName}. A student project, International School, Duy Tan University.
           </p>
         </div>
       </div>
