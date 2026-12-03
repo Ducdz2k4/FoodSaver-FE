@@ -11,6 +11,11 @@ import { useCreateListingMutation, useGetListingByIdQuery } from "@/redux/api/li
 import { useGetMyPartnerProfileQuery } from "@/redux/api/partnerApi";
 import { useUploadImageMutation } from "@/redux/api/uploadApi";
 import { toast } from "sonner";
+import {
+  toVietnamDateTimeInputValue,
+  fromVietnamDateTimeInputValue,
+  isOvernightShift,
+} from "@/lib/dateUtils";
 
 export default function NewListingPage() {
   const router = useRouter();
@@ -35,14 +40,16 @@ export default function NewListingPage() {
   const [discountPrice, setDiscountPrice] = useState(35000);
   const [quantity, setQuantity] = useState(6);
   const [unit, setUnit] = useState("túi (4 bánh)");
-  const [expiryAt, setExpiryAt] = useState(() => {
-    const d = new Date(Date.now() + 4 * 3600 * 1000);
-    return d.toISOString().slice(0, 16);
-  });
-  const [pickupStartTime, setPickupStartTime] = useState("18:30");
+  const [expiryAt, setExpiryAt] = useState(() =>
+    toVietnamDateTimeInputValue(new Date(Date.now() + 4 * 3600 * 1000))
+  );
+  const [pickupStartTime, setPickupStartTime] = useState("18:00");
   const [pickupEndTime, setPickupEndTime] = useState("21:30");
-  const [safetyNotes, setSafetyNotes] = useState("Bảo quan nhiệt độ phòng, nên hâm nóng lại bằng lò nướng 2 phút.");
+  const [pickupDefaultsApplied, setPickupDefaultsApplied] = useState(false);
+  const [safetyNotes, setSafetyNotes] = useState("Bảo quản nhiệt độ phòng, nên hâm nóng lại trước khi dùng.");
   const [isVegetarianVerified, setIsVegetarianVerified] = useState(false);
+  const [allergenStatus, setAllergenStatus] = useState<"UNKNOWN" | "CONTAINS" | "VERIFIED_FREE">("UNKNOWN");
+  const [allergenContainsText, setAllergenContainsText] = useState("");
   const [floorPrice, setFloorPrice] = useState<number>(20000);
   const [discountStep, setDiscountStep] = useState<number>(5000);
   const [imageUrl, setImageUrl] = useState("https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600");
@@ -55,12 +62,24 @@ export default function NewListingPage() {
   }, [branches, branchId]);
 
   useEffect(() => {
+    if (partnerProfile && !pickupDefaultsApplied && !fromId) {
+      const meta = (partnerProfile as any).metadata || {};
+      const start = (partnerProfile as any).defaultPickupStart || meta.defaultPickupStart;
+      const end = (partnerProfile as any).defaultPickupEnd || meta.defaultPickupEnd;
+      if (start) setPickupStartTime(start);
+      if (end) setPickupEndTime(end);
+      setPickupDefaultsApplied(true);
+    }
+  }, [partnerProfile, pickupDefaultsApplied, fromId]);
+
+  useEffect(() => {
     if (sourceListing) {
       setTitle(sourceListing.title);
       setDescription(sourceListing.description || "");
       setCategory(sourceListing.category);
       setOriginalPrice(sourceListing.originalPrice);
       setDiscountPrice(sourceListing.discountPrice);
+      setQuantity(1); // Quán phải tự nhập số phần thực tế của lô mới
       setUnit(sourceListing.unit || "phần");
       if (sourceListing.imageUrls?.[0]) {
         setImageUrl(sourceListing.imageUrls[0]);
@@ -68,11 +87,15 @@ export default function NewListingPage() {
       if (sourceListing.safetyNotes) {
         setSafetyNotes(sourceListing.safetyNotes);
       }
-      // Khởi tạo hạn dùng mới cho ngày hôm nay (4 tiếng nữa)
-      const freshExpiry = new Date(Date.now() + 4 * 3600 * 1000).toISOString().slice(0, 16);
-      setExpiryAt(freshExpiry);
+      if (sourceListing.pickupStartTime) setPickupStartTime(sourceListing.pickupStartTime);
+      if (sourceListing.pickupEndTime) setPickupEndTime(sourceListing.pickupEndTime);
+      if (sourceListing.floorPrice !== undefined && sourceListing.floorPrice !== null) setFloorPrice(sourceListing.floorPrice);
+      if (sourceListing.discountStep !== undefined && sourceListing.discountStep !== null) setDiscountStep(sourceListing.discountStep);
+      setIsVegetarianVerified(Boolean(sourceListing.isVegetarianVerified));
+      // Khởi tạo hạn dùng mới cho ngày hôm nay (4 tiếng nữa) theo giờ Việt Nam
+      setExpiryAt(toVietnamDateTimeInputValue(new Date(Date.now() + 4 * 3600 * 1000)));
       toast.info(
-        `Đã nạp sẵn thông tin từ món "${sourceListing.title}". Vui lòng xác nhận số lượng & hạn dùng trước khi đăng.`
+        `Đã nạp mẫu từ "${sourceListing.title}". Vui lòng nhập số phần thực tế và xác nhận hạn dùng mới.`
       );
     }
   }, [sourceListing]);
@@ -81,6 +104,29 @@ export default function NewListingPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting || isUploading) return;
+
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      toast.error("Số lượng tồn phải là số nguyên dương (tối thiểu 1 phần).");
+      return;
+    }
+    if (discountPrice > originalPrice) {
+      toast.error("Giá bán giải cứu không được cao hơn giá gốc.");
+      return;
+    }
+    if (floorPrice > discountPrice) {
+      toast.error("Giá sàn trợ lý JEV không được vượt quá giá đang bán.");
+      return;
+    }
+    if (discountStep <= 0) {
+      toast.error("Bước giảm giá phải lớn hơn 0.");
+      return;
+    }
+
+    const parsedAllergenContains = allergenContainsText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     try {
       let finalImageUrl = imageUrl;
@@ -92,7 +138,7 @@ export default function NewListingPage() {
         finalImageUrl = uploaded.url;
       }
 
-      const result = await createListingMutation({
+      await createListingMutation({
         ...(branchId ? { branchId } : {}),
         title,
         description,
@@ -101,17 +147,22 @@ export default function NewListingPage() {
         discountPrice,
         quantity,
         unit,
-        expiryAt: new Date(expiryAt).toISOString(),
+        expiryAt: fromVietnamDateTimeInputValue(expiryAt),
         pickupStartTime,
         pickupEndTime,
         imageUrls: [finalImageUrl],
         safetyNotes,
         isVegetarianVerified,
+        allergenInfo: {
+          verified: allergenStatus === "VERIFIED_FREE",
+          contains: allergenStatus === "CONTAINS" ? parsedAllergenContains : [],
+          crossContaminationRisk: allergenStatus === "UNKNOWN",
+        },
         floorPrice,
         discountStep,
       }).unwrap();
 
-      toast.success("Đăng món giải cứu thành công! Hệ thống AI đã tự động phân loại rủi ro.");
+      toast.success("Đăng món giải cứu thành công! Hệ thống đã ghi nhận lô mới.");
       router.push("/partner/listings");
     } catch (err: any) {
       toast.error(err?.data?.message || "Đăng món thất bại. Vui lòng kiểm tra lại quyền đối tác.");
@@ -137,16 +188,23 @@ export default function NewListingPage() {
       </div>
 
       {fromId && sourceListing && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#00615f] flex items-center justify-between gap-3 text-xs shadow-xs">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="size-4 shrink-0 text-emerald-600" />
-            <span>
-              Đang tạo món mới từ mẫu: <strong>{sourceListing.title}</strong>. Món mới được tạo với mã định danh độc lập, vui lòng xác nhận số lượng phần và hạn dùng hôm nay.
+        <div className="space-y-2">
+          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#00615f] flex items-center justify-between gap-3 text-xs shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <Sparkles className="size-4 shrink-0 text-emerald-600" />
+              <span>
+                Đang tạo lô mới từ mẫu: <strong>{sourceListing.title}</strong>. Lô mới có mã độc lập, không mang đơn/tồn/hạn cũ sang.
+              </span>
+            </div>
+            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-200/80 text-[#00615f] uppercase tracking-wider shrink-0">
+              Đăng lại
             </span>
           </div>
-          <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-200/80 text-[#00615f] uppercase tracking-wider shrink-0">
-            Món đăng lại
-          </span>
+          {(sourceListing.safetySuspended || sourceListing.hiddenByAdmin) && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+              Cảnh báo kiểm duyệt từ lô nguồn: {sourceListing.adminTakedownPublicReason || "Lô nguồn từng bị đình chỉ ATTP/kiểm duyệt. Vui lòng khắc phục trước khi mở bán lô mới."}
+            </div>
+          )}
         </div>
       )}
 
@@ -332,6 +390,43 @@ export default function NewListingPage() {
               </div>
             </div>
 
+            <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 space-y-2.5">
+              <label className="text-xs font-bold text-stone-700 block">
+                Trạng thái thành phần & dị nguyên (Quán chịu trách nhiệm xác nhận):
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "UNKNOWN", label: "Chưa rõ / có nguy cơ lẫn" },
+                    { id: "CONTAINS", label: "Có chứa thành phần dị nguyên" },
+                    { id: "VERIFIED_FREE", label: "Đã xác nhận an toàn" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAllergenStatus(opt.id)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                      allergenStatus === opt.id
+                        ? "bg-[#00615f] text-white border-[#00615f]"
+                        : "bg-white text-stone-600 border-stone-200 hover:bg-stone-100"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {allergenStatus === "CONTAINS" && (
+                <input
+                  type="text"
+                  value={allergenContainsText}
+                  onChange={(e) => setAllergenContainsText(e.target.value)}
+                  placeholder="Nhập thành phần dị nguyên, cách nhau bởi dấu phẩy (vd: Đậu phộng, Sữa, Gluten)"
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs"
+                />
+              )}
+            </div>
+
             <label className="flex items-center gap-2.5 p-3 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-700 cursor-pointer">
               <input
                 type="checkbox"
@@ -345,7 +440,7 @@ export default function NewListingPage() {
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isUploading}
             className="w-full mt-4 py-3.5 rounded-2xl bg-[#00615f] hover:bg-[#089184] text-white font-black text-sm flex items-center justify-center gap-2 shadow-lg transition disabled:opacity-60"
           >
             {isSubmitting ? (

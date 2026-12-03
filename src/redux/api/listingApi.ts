@@ -102,10 +102,15 @@ export const listingApi = baseApi.injectEndpoints({
     }),
 
     // 3. Đối tác: Lấy danh sách món của quán mình
-    getPartnerListings: builder.query<ListingDTO[], { status?: ListingStatus | "ALL"; page?: number; limit?: number } | void>({
+    getPartnerListings: builder.query<
+      ListingDTO[],
+      { status?: ListingStatus | "ALL"; search?: string; blockReason?: string; page?: number; limit?: number } | void
+    >({
       query: (params) => {
         const queryParams: Record<string, any> = {};
         if (params?.status && params.status !== "ALL") queryParams.status = params.status;
+        if (params?.search && params.search.trim()) queryParams.search = params.search.trim();
+        if (params?.blockReason && params.blockReason !== "ALL") queryParams.blockReason = params.blockReason;
         if (params?.page) queryParams.page = params.page;
         if (params?.limit) queryParams.limit = params.limit;
 
@@ -116,6 +121,35 @@ export const listingApi = baseApi.injectEndpoints({
         };
       },
       transformResponse: (response: ListListingsResponse) => response.data || [],
+      providesTags: ["PartnerListing"],
+    }),
+
+    // 3b. Đối tác: Lấy danh sách món có phân trang & meta
+    getPartnerListingsPaged: builder.query<
+      {
+        listings: ListingDTO[];
+        meta: { total: number; page: number; limit: number; totalPages: number };
+      },
+      { status?: ListingStatus | "ALL"; search?: string; blockReason?: string; page?: number; limit?: number } | void
+    >({
+      query: (params) => {
+        const queryParams: Record<string, any> = {};
+        if (params?.status && params.status !== "ALL") queryParams.status = params.status;
+        if (params?.search && params.search.trim()) queryParams.search = params.search.trim();
+        if (params?.blockReason && params.blockReason !== "ALL") queryParams.blockReason = params.blockReason;
+        if (params?.page) queryParams.page = params.page;
+        if (params?.limit) queryParams.limit = params.limit;
+
+        return {
+          url: "/api/v1/partner/listings",
+          method: "GET",
+          params: queryParams,
+        };
+      },
+      transformResponse: (response: ListListingsResponse) => ({
+        listings: response.data || [],
+        meta: response.meta || { total: 0, page: 1, limit: 20, totalPages: 1 },
+      }),
       providesTags: ["PartnerListing"],
     }),
 
@@ -131,7 +165,20 @@ export const listingApi = baseApi.injectEndpoints({
     }),
 
     // 5. Đối tác: Chỉnh sửa món ăn
-    updateListing: builder.mutation<ListingDTO, { id: string; body: Partial<CreateListingPayload & { status: ListingStatus }> }>({
+    updateListing: builder.mutation<
+      ListingDTO,
+      {
+        id: string;
+        body: Partial<
+          CreateListingPayload & {
+            status: ListingStatus;
+            quantityDelta: number;
+            stockAdjustmentReason: string;
+            expectedVersion: number;
+          }
+        >;
+      }
+    >({
       query: ({ id, body }) => ({
         url: `/api/v1/partner/listings/${id}`,
         method: "PUT",
@@ -265,6 +312,7 @@ export const {
   useGetListingsQuery,
   useGetListingByIdQuery,
   useGetPartnerListingsQuery,
+  useGetPartnerListingsPagedQuery,
   useCreateListingMutation,
   useUpdateListingMutation,
   useToggleListingStatusMutation,
