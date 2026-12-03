@@ -216,6 +216,28 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
       dispatch(baseApi.util.invalidateTags(["Order", "PartnerOrder"]));
     });
 
+    socketInstance.on("NEW_PAYOUT_REQUEST", (data: any) => {
+      if (soundEnabled) playDualToneChime();
+      toast.info(`Yêu cầu rút tiền mới: ${data?.payoutNumber || ""}`, {
+        description: data?.amount
+          ? `Số tiền: ${Number(data.amount).toLocaleString("vi-VN")}đ`
+          : "Đối tác vừa gửi yêu cầu rút tiền.",
+        action: {
+          label: "Xem ngay",
+          onClick: () => router.push("/admin/payouts"),
+        },
+        duration: 8000,
+      });
+      dispatch(baseApi.util.invalidateTags(["AdminPayouts" as any]));
+    });
+
+    socketInstance.on("PAYOUT_STATUS_UPDATED", (data: any) => {
+      toast.success(`Cập nhật rút tiền: ${data?.payoutNumber || ""}`, {
+        description: `Trạng thái: ${data?.status || ""}`,
+      });
+      dispatch(baseApi.util.invalidateTags(["AdminPayouts" as any, "PartnerOrder"]));
+    });
+
     socketInstance.on("LISTING_UPDATED", () => {
       dispatch(baseApi.util.invalidateTags(["Listing", "PartnerListing"]));
     });

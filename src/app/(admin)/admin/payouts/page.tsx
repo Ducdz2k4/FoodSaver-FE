@@ -131,15 +131,28 @@ export default function AdminPayoutsPage() {
     }
   };
 
-  const handleOpenCompleteDialog = async (payout: AdminPayoutItem) => {
+  const handleOpenCompleteDialog = async (payout: AdminPayoutItem, autoShowQr = false) => {
     try {
       const full = await fetchPayoutDetail(payout.id).unwrap();
       setCompleteTarget(full);
       setBankRefCode(full.bankReferenceCode || "");
       setTransferEvidence(full.transferEvidence || "");
-      setShowPayoutQr(false);
+      setShowPayoutQr(autoShowQr);
     } catch (err: any) {
       toast.error(err?.data?.message || "Không thể tải thông tin tài khoản nhận tiền");
+    }
+  };
+
+  const handleTransferClick = async (payout: AdminPayoutItem) => {
+    try {
+      if (payout.status === "REQUESTED") {
+        await processPayout({ id: payout.id, expectedVersion: payout.version }).unwrap();
+        refetch();
+      }
+      await handleOpenCompleteDialog(payout, true);
+    } catch (err: any) {
+      toast.error(err?.data?.message || "Không thể mở giao diện chuyển tiền");
+      if (err?.status === 409) refetch();
     }
   };
 
@@ -387,6 +400,15 @@ export default function AdminPayoutsPage() {
                               <Button
                                 variant="default"
                                 size="sm"
+                                onClick={() => handleTransferClick(payout)}
+                                disabled={isProcessing}
+                                className="text-xs h-8"
+                              >
+                                Chuyển tiền
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
                                 onClick={() => handleProcess(payout)}
                                 disabled={isProcessing}
                                 className="text-xs h-8"
@@ -412,10 +434,10 @@ export default function AdminPayoutsPage() {
                               <Button
                                 variant="default"
                                 size="sm"
-                                onClick={() => handleOpenCompleteDialog(payout)}
+                                onClick={() => handleTransferClick(payout)}
                                 className="text-xs h-8"
                               >
-                                Xác nhận đã chi
+                                Chuyển tiền
                               </Button>
                               <Button
                                 variant="outline"
