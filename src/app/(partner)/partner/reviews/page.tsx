@@ -25,6 +25,7 @@ export default function PartnerReviewsPage() {
   const [page, setPage] = useState(1);
   const [selectedStar, setSelectedStar] = useState<number | "ALL">("ALL");
   const [replyFilter, setReplyFilter] = useState<"ALL" | "REPLIED" | "NOT_REPLIED">("ALL");
+  const [searchText, setSearchText] = useState("");
 
   // Reply Dialog State
   const [replyTarget, setReplyTarget] = useState<PartnerReviewItem | null>(null);
@@ -33,31 +34,26 @@ export default function PartnerReviewsPage() {
   const { data, isLoading, isFetching, refetch } = useGetMyPartnerReviewsQuery({
     page,
     limit: 15,
+    ...(selectedStar !== "ALL" ? { rating: selectedStar } : {}),
+    ...(replyFilter === "NOT_REPLIED" ? { unrepliedOnly: true } : {}),
+    ...(searchText.trim() ? { search: searchText.trim() } : {}),
   });
 
   const [replyReviewMutation, { isLoading: isReplying }] = useReplyPartnerReviewMutation();
 
   const reviews = data?.reviews || [];
   const total = data?.total || 0;
-  const avgRating = data?.avgRating || 5.0;
+  const avgRating = data?.avgRating ?? null;
   const totalReviews = data?.totalReviews || 0;
-  const packagingCleanPercentage = data?.packagingCleanPercentage ?? 100;
+  const unrepliedCount = data?.unrepliedCount ?? 0;
+  const packagingCleanPercentage = data?.packagingCleanPercentage ?? null;
   const totalPages = data?.totalPages || 1;
 
-  // Star Breakdown calculation
-  const starCounts: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-  reviews.forEach((r) => {
-    const s = Math.round(r.rating);
-    if (starCounts[s] !== undefined) starCounts[s]++;
-  });
+  // Global star distribution across all partner reviews (never changes on page switch)
+  const starCounts: Record<number, number> = data?.ratingDistribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
 
-  // Client-side filtering
-  const filteredReviews = reviews.filter((r) => {
-    if (selectedStar !== "ALL" && Math.round(r.rating) !== selectedStar) return false;
-    if (replyFilter === "REPLIED" && !r.replyText) return false;
-    if (replyFilter === "NOT_REPLIED" && r.replyText) return false;
-    return true;
-  });
+  const filteredReviews =
+    replyFilter === "REPLIED" ? reviews.filter((r) => Boolean(r.replyText)) : reviews;
 
   const handleOpenReplyDialog = (review: PartnerReviewItem) => {
     setReplyTarget(review);
@@ -122,14 +118,25 @@ export default function PartnerReviewsPage() {
             <span className="text-xs font-bold text-stone-400 uppercase tracking-wider block">
               Điểm đánh giá trung bình
             </span>
-            <div className="flex items-baseline gap-2 mt-2">
-              <span className="text-4xl font-black text-[#00615f]">{avgRating.toFixed(1)}</span>
-              <span className="text-sm font-bold text-stone-400">/ 5.0</span>
-            </div>
-            <div className="mt-2 flex items-center gap-2">
-              {renderStars(avgRating)}
-              <span className="text-xs text-stone-500 font-medium">({totalReviews} lượt đánh giá)</span>
-            </div>
+            {avgRating === null || totalReviews === 0 ? (
+              <div className="mt-3 space-y-1">
+                <span className="text-xl font-black text-stone-700 block">Chưa có đánh giá</span>
+                <span className="text-xs text-stone-400">Quán chưa có lượt đánh giá nào từ khách hàng.</span>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-baseline gap-2 mt-2">
+                  <span className="text-4xl font-black text-[#00615f]">{avgRating.toFixed(2).replace(/\.?0+$/, "")}</span>
+                  <span className="text-sm font-bold text-stone-400">/ 5.0</span>
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  {renderStars(avgRating)}
+                  <span className="text-xs text-stone-500 font-medium">
+                    ({totalReviews} lượt · {unrepliedCount} chưa phản hồi)
+                  </span>
+                </div>
+              </>
+            )}
           </div>
           <p className="text-xs text-stone-500 mt-4 pt-4 border-t border-stone-100">
             Dựa trên toàn bộ đơn hàng cứu trợ thực phẩm đã hoàn tất tại quán.
@@ -143,7 +150,9 @@ export default function PartnerReviewsPage() {
               Chỉ số bao bì & vệ sinh
             </span>
             <div className="flex items-baseline gap-2 mt-2">
-              <span className="text-4xl font-black text-emerald-600">{packagingCleanPercentage}%</span>
+              <span className="text-4xl font-black text-emerald-600">
+                {packagingCleanPercentage !== null ? `${packagingCleanPercentage}%` : "—"}
+              </span>
             </div>
             <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full w-fit">
               <ShieldCheck className="size-4 shrink-0" />
@@ -163,7 +172,7 @@ export default function PartnerReviewsPage() {
           <div className="space-y-2">
             {[5, 4, 3, 2, 1].map((star) => {
               const count = starCounts[star] || 0;
-              const percent = total > 0 ? Math.round((count / total) * 100) : 0;
+              const percent = totalReviews > 0 ? Math.round((count / totalReviews) * 100) : 0;
               return (
                 <div key={star} className="flex items-center gap-2 text-xs">
                   <div className="flex items-center gap-1 w-12 text-stone-600 font-bold">
@@ -185,7 +194,18 @@ export default function PartnerReviewsPage() {
       </div>
 
       {/* Filter Toolbar */}
-      <div className="bg-white rounded-2xl p-4 border border-stone-100 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl p-4 border border-stone-100 shadow-sm space-y-3">
+        <input
+          type="text"
+          value={searchText}
+          onChange={(e) => {
+            setSearchText(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Tìm theo mã đơn (#FS...), tên món, tên khách hoặc nội dung đánh giá..."
+          className="w-full px-4 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#00615f]/20"
+        />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-stone-500 mr-2">
             <Filter className="size-4" />
@@ -195,7 +215,10 @@ export default function PartnerReviewsPage() {
           {/* Star Filter Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
-              onClick={() => setSelectedStar("ALL")}
+              onClick={() => {
+                setSelectedStar("ALL");
+                setPage(1);
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
                 selectedStar === "ALL"
                   ? "bg-[#00615f] text-white shadow-sm"
@@ -207,7 +230,10 @@ export default function PartnerReviewsPage() {
             {[5, 4, 3, 2, 1].map((s) => (
               <button
                 key={s}
-                onClick={() => setSelectedStar(s)}
+                onClick={() => {
+                  setSelectedStar(s);
+                  setPage(1);
+                }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1 ${
                   selectedStar === s
                     ? "bg-[#00615f] text-white shadow-sm"
@@ -263,6 +289,7 @@ export default function PartnerReviewsPage() {
           {isFetching ? <Loader2 className="size-3.5 animate-spin" /> : null}
           <span>Làm mới</span>
         </button>
+        </div>
       </div>
 
       {/* Review List */}

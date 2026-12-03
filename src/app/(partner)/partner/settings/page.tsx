@@ -12,6 +12,12 @@ import {
   Building2,
   Plus,
   Trash2,
+  Send,
+  BellRing,
+  ExternalLink,
+  RefreshCw,
+  Unlink,
+  Copy,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -21,6 +27,13 @@ import {
   useUpdateMyBranchMutation,
   useDeleteMyBranchMutation,
 } from "@/redux/api/partnerApi";
+import {
+  useGetPartnerTelegramStatusQuery,
+  useRegenerateTelegramTokenMutation,
+  useTogglePartnerTelegramNotifyMutation,
+  useSendPartnerTelegramTestMutation,
+  useDisconnectPartnerTelegramMutation,
+} from "@/redux/api/telegramApi";
 import { AddressSearchInput, MapLocationPicker } from "@/components/location";
 
 export default function PartnerSettingsPage() {
@@ -29,6 +42,14 @@ export default function PartnerSettingsPage() {
   const [addBranchMutation, { isLoading: isAddingBranch }] = useAddMyBranchMutation();
   const [updateBranchMutation] = useUpdateMyBranchMutation();
   const [deleteBranchMutation] = useDeleteMyBranchMutation();
+  const {
+    data: telegramStatus,
+    refetch: refetchTelegram,
+  } = useGetPartnerTelegramStatusQuery(undefined, { skip: !realProfile });
+  const [regenerateTelegramToken, { isLoading: isRegeneratingTg }] = useRegenerateTelegramTokenMutation();
+  const [toggleTelegramNotify, { isLoading: isTogglingTg }] = useTogglePartnerTelegramNotifyMutation();
+  const [sendTelegramTest, { isLoading: isTestingTg }] = useSendPartnerTelegramTestMutation();
+  const [disconnectTelegram, { isLoading: isDisconnectingTg }] = useDisconnectPartnerTelegramMutation();
   const profile = realProfile;
 
   const [showAddBranch, setShowAddBranch] = useState(false);
@@ -41,21 +62,23 @@ export default function PartnerSettingsPage() {
   const [businessName, setBusinessName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [lat, setLat] = useState<number | undefined>(undefined);
+  const [lng, setLng] = useState<number | undefined>(undefined);
   const [defaultPickupStart, setDefaultPickupStart] = useState("18:00");
   const [defaultPickupEnd, setDefaultPickupEnd] = useState("21:30");
-  const [pickupInstructions, setPickupInstructions] = useState(
-    "Quý khách vui lòng gửi xe trước cửa tiệm (miễn phí), vào quầy thu ngân đưa mã QR đơn hàng cho nhân viên để nhận đồ."
-  );
+  const [pickupInstructions, setPickupInstructions] = useState("");
 
   useEffect(() => {
     if (realProfile) {
       setBusinessName(realProfile.businessName || "");
       setPhone(realProfile.phone || "");
       setAddress(realProfile.address || "");
+      if (realProfile.lat !== undefined) setLat(Number(realProfile.lat));
+      if (realProfile.lng !== undefined) setLng(Number(realProfile.lng));
       const meta = (realProfile as any).metadata;
       if (meta?.defaultPickupStart) setDefaultPickupStart(meta.defaultPickupStart);
       if (meta?.defaultPickupEnd) setDefaultPickupEnd(meta.defaultPickupEnd);
-      if (meta?.pickupInstructions) setPickupInstructions(meta.pickupInstructions);
+      setPickupInstructions(meta?.pickupInstructions ?? "");
     }
   }, [realProfile]);
 
@@ -66,6 +89,7 @@ export default function PartnerSettingsPage() {
         businessName: businessName.trim(),
         phone: phone.trim(),
         address: address.trim(),
+        ...(lat !== undefined && lng !== undefined ? { lat, lng } : {}),
         defaultPickupStart,
         defaultPickupEnd,
         pickupInstructions: pickupInstructions.trim(),
@@ -182,17 +206,32 @@ export default function PartnerSettingsPage() {
               />
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="text-xs font-bold text-stone-700 block mb-1">
-                Địa chỉ đón khách:
+            <div className="sm:col-span-2 space-y-3">
+              <label className="text-xs font-bold text-stone-700 block">
+                Địa chỉ đón khách (đồng bộ tọa độ bản đồ):
               </label>
-              <input
-                type="text"
-                required
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#00615f]/20"
+              <AddressSearchInput
+                initialValue={address}
+                placeholder="Nhập địa chỉ đón khách..."
+                onSelect={(item) => {
+                  setAddress(item.fullAddress || item.name);
+                  setLat(item.lat);
+                  setLng(item.lng);
+                }}
               />
+              {lat !== undefined && lng !== undefined && (
+                <div className="rounded-2xl overflow-hidden border border-stone-200">
+                  <MapLocationPicker
+                    initialLat={lat}
+                    initialLng={lng}
+                    onLocationChange={(loc) => {
+                      setLat(loc.lat);
+                      setLng(loc.lng);
+                      if (loc.address) setAddress(loc.address);
+                    }}
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -417,6 +456,204 @@ export default function PartnerSettingsPage() {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Card 5: Thông báo đơn hàng mới qua Telegram Bot (1-click) */}
+      <div className="bg-white rounded-3xl p-6 border border-stone-200/90 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-extrabold text-stone-900 flex items-center gap-2">
+              <BellRing className="size-4 text-[#00615f]" />
+              <span>Thông báo đơn mới qua Telegram</span>
+            </h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Nhận ping ngay lập tức trên Telegram (chat riêng hoặc Group nhân viên) khi có đơn hàng mới cần quán xác nhận.
+            </p>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+              telegramStatus?.connected
+                ? "bg-emerald-100 text-emerald-800"
+                : "bg-stone-100 text-stone-600"
+            }`}
+          >
+            {telegramStatus?.connected ? "Đã kết nối Telegram" : "Chưa kết nối"}
+          </span>
+        </div>
+
+        {telegramStatus && !telegramStatus.botConfigured && (
+          <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            Máy chủ chưa cấu hình <code>TELEGRAM_BOT_TOKEN</code> và <code>TELEGRAM_BOT_USERNAME</code> trong môi trường production.
+          </div>
+        )}
+
+        {telegramStatus?.connected ? (
+          <div className="space-y-3">
+            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="space-y-0.5">
+                <div className="font-bold text-emerald-950">
+                  {telegramStatus.telegramChatTitle
+                    ? `Group: ${telegramStatus.telegramChatTitle}`
+                    : telegramStatus.telegramUsername
+                    ? `Tài khoản: @${telegramStatus.telegramUsername}`
+                    : `Chat ID: ${telegramStatus.telegramChatIdMasked}`}
+                </div>
+                <div className="text-[11px] text-emerald-800/80">
+                  Mã chat: {telegramStatus.telegramChatIdMasked}
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 font-bold text-emerald-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={telegramStatus.notifyEnabled}
+                  disabled={isTogglingTg}
+                  onChange={async (e) => {
+                    try {
+                      await toggleTelegramNotify({ enabled: e.target.checked }).unwrap();
+                      toast.success(
+                        e.target.checked
+                          ? "Đã bật nhận thông báo đơn mới qua Telegram."
+                          : "Đã tạm tắt thông báo Telegram."
+                      );
+                    } catch (err: any) {
+                      toast.error(err?.data?.message || "Không thể cập nhật cài đặt Telegram.");
+                    }
+                  }}
+                  className="size-4 accent-[#00615f]"
+                />
+                <span>Bật ping khi có đơn mới</span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isTestingTg}
+                onClick={async () => {
+                  try {
+                    await sendTelegramTest().unwrap();
+                    toast.success("Đã gửi tin nhắn kiểm tra đến Telegram của quán!");
+                  } catch (err: any) {
+                    toast.error(err?.data?.message || "Gửi tin nhắn thử thất bại.");
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[#00615f] hover:bg-[#089184] text-white text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50"
+              >
+                <Send className="size-3.5" />
+                <span>{isTestingTg ? "Đang gửi..." : "Gửi tin nhắn thử"}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isDisconnectingTg}
+                onClick={async () => {
+                  try {
+                    await disconnectTelegram().unwrap();
+                    toast.success("Đã ngắt kết nối Telegram.");
+                    refetchTelegram();
+                  } catch (err: any) {
+                    toast.error(err?.data?.message || "Không thể ngắt kết nối.");
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50"
+              >
+                <Unlink className="size-3.5" />
+                <span>Ngắt kết nối</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row gap-4 items-start">
+            {telegramStatus?.qrDataUrl && (
+              <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200 flex flex-col items-center gap-1.5 shrink-0">
+                <img
+                  src={telegramStatus.qrDataUrl}
+                  alt="QR kết nối Telegram Bot"
+                  className="size-36 rounded-xl bg-white p-1.5 border border-stone-200"
+                />
+                <span className="text-[11px] font-bold text-stone-600 text-center">
+                  Quét QR bằng điện thoại → Bấm Start
+                </span>
+              </div>
+            )}
+
+            <div className="flex-1 space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {telegramStatus?.privateDeepLink ? (
+                  <a
+                    href={telegramStatus.privateDeepLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2.5 rounded-xl bg-[#00615f] hover:bg-[#089184] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    <span>Kết nối Telegram (1-click)</span>
+                  </a>
+                ) : null}
+
+                {telegramStatus?.groupDeepLink ? (
+                  <a
+                    href={telegramStatus.groupDeepLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#00615f] border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    <span>Thêm vào Group nhân viên</span>
+                  </a>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => refetchTelegram()}
+                  className="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                >
+                  <RefreshCw className="size-3.5" />
+                  <span>Kiểm tra kết nối</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isRegeneratingTg}
+                  onClick={async () => {
+                    try {
+                      await regenerateTelegramToken().unwrap();
+                      toast.success("Đã tạo mã QR & liên kết mới.");
+                    } catch (err: any) {
+                      toast.error(err?.data?.message || "Không thể tạo lại liên kết.");
+                    }
+                  }}
+                  className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-stone-50 text-stone-600 border border-stone-200 text-xs font-bold transition disabled:opacity-50"
+                >
+                  Tạo lại QR / link
+                </button>
+              </div>
+
+              {telegramStatus?.connectToken && (
+                <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+                  <span>
+                    Hoặc gửi lệnh tới Bot{" "}
+                    {telegramStatus.botUsername ? <strong>@{telegramStatus.botUsername}</strong> : null}:{" "}
+                    <code className="px-2 py-0.5 rounded bg-white border border-stone-200 font-mono text-stone-900">
+                      /start {telegramStatus.connectToken}
+                    </code>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(`/start ${telegramStatus.connectToken}`);
+                      toast.success("Đã sao chép lệnh /start");
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00615f] hover:underline"
+                  >
+                    <Copy className="size-3" /> Sao chép
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

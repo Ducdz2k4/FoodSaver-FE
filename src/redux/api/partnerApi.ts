@@ -76,9 +76,11 @@ export interface PartnerReviewItem {
 export interface PartnerReviewsResponse {
   reviews: PartnerReviewItem[];
   total: number;
-  avgRating: number;
+  avgRating: number | null;
   totalReviews: number;
-  packagingCleanPercentage?: number;
+  unrepliedCount?: number;
+  ratingDistribution?: Record<number, number>;
+  packagingCleanPercentage?: number | null;
   page: number;
   limit: number;
   totalPages: number;
@@ -119,7 +121,10 @@ export const partnerApi = baseApi.injectEndpoints({
     }),
 
     // 9. Partner: Lấy danh sách đánh giá từ khách hàng
-    getMyPartnerReviews: builder.query<PartnerReviewsResponse, { page?: number; limit?: number } | void>({
+    getMyPartnerReviews: builder.query<
+      PartnerReviewsResponse,
+      { page?: number; limit?: number; search?: string; rating?: number; unrepliedOnly?: boolean } | void
+    >({
       query: (params) => ({
         url: "/api/v1/partners/me/reviews",
         method: "GET",
