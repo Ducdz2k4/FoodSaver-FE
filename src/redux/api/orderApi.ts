@@ -225,6 +225,54 @@ export const orderApi = baseApi.injectEndpoints({
       providesTags: ["PartnerOrder", "PartnerListing"],
     }),
 
+    // 9a-2. Đối tác: Thống kê doanh thu theo ngày (cho biểu đồ shadcn/ui)
+    getPartnerRevenueAnalytics: builder.query<
+      {
+        period: string;
+        asOf: string;
+        summary: {
+          totalGmv: number;
+          totalPlatformFee: number;
+          totalNetRevenue: number;
+          totalOrders: number;
+          totalPortions: number;
+          avgOrderValue: number;
+        };
+        paymentBreakdown: {
+          onlineGmv: number;
+          onlineOrders: number;
+          codGmv: number;
+          codOrders: number;
+        };
+        dailySeries: Array<{
+          date: string;
+          label: string;
+          gmv: number;
+          platformFee: number;
+          netRevenue: number;
+          ordersCount: number;
+          portionsCount: number;
+        }>;
+        topListings: Array<{
+          listingId: string;
+          title: string;
+          ordersCount: number;
+          portionsCount: number;
+          gmv: number;
+          netRevenue: number;
+        }>;
+      },
+      { period?: "7d" | "30d" | "90d" } | void
+    >({
+      query: (params) => ({
+        url: "/api/v1/partner/orders/revenue-analytics",
+        method: "GET",
+        params: { period: params?.period || "30d" },
+      }),
+      transformResponse: (res: any) => res.data,
+      providesTags: ["PartnerOrder"],
+    }),
+
     // 9. Đối tác: Lấy danh sách đơn hàng đến quán
     getPartnerOrders: builder.query<
       OrderDTO[],
@@ -528,6 +576,7 @@ export const {
   useGetPartnerOrdersQuery,
   useGetPartnerOrdersPagedQuery,
   useGetPartnerDashboardStatsQuery,
+  useGetPartnerRevenueAnalyticsQuery,
   useProposeOrderAdjustmentMutation,
   useUpdatePartnerOrderStatusMutation,
   useConfirmHandoverMutation,

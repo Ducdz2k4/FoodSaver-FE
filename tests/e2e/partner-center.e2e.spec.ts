@@ -5,12 +5,10 @@ async function loginViaUi(page: Page, email: string, password: string) {
   await page.locator('input[type="email"]').fill(email);
   await page.locator('input[type="password"]').fill(password);
   await Promise.all([
-    page.waitForResponse(
-      (res) => res.url().includes("/api/v1/auth/login") && res.status() < 500
-    ),
+    page.waitForURL((u) => !u.pathname.includes("/login"), { timeout: 20_000 }),
     page.locator('button[type="submit"]').click(),
   ]);
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(500);
 }
 
 test.describe("Partner Center Business Plan E2E (Real FE + BE + DB)", () => {
@@ -169,11 +167,23 @@ test.describe("Partner Center Business Plan E2E (Real FE + BE + DB)", () => {
     await page.goto("/partner/rescue", { waitUntil: "networkidle" });
     await expect(page.locator("body")).not.toContainText("Application error");
 
-    // Settings: address search + Telegram 1-click connect card
+    // Revenue Analytics (shadcn/ui charts)
+    await page.goto("/partner/analytics", { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { name: "Thống kê doanh thu" })).toBeVisible();
+    await expect(page.getByText("Tổng tiền hàng (GMV)", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Biểu đồ doanh thu theo ngày/)).toBeVisible();
+
+    // Business Profile (/partner/settings) — clean without Telegram card
+    await page.goto("/partner/settings", { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { name: /Hồ sơ kinh doanh/ })).toBeVisible();
+    await expect(page.getByPlaceholder("Nhập địa chỉ đón khách...")).toBeVisible();
+    await expect(page.getByText("Địa chỉ đón khách (đồng bộ tọa độ bản đồ):")).toBeVisible();
+
+    // Notifications (/partner/notifications) — Telegram QR & 1-click connect
     const tgStatusPromise = page.waitForResponse(
       (r) => r.url().includes("/api/v1/telegram/partner/status") && r.status() === 200
     );
-    await page.goto("/partner/settings", { waitUntil: "networkidle" });
+    await page.goto("/partner/notifications", { waitUntil: "networkidle" });
     const tgStatusResponse = await tgStatusPromise;
     const tgStatusJson = await tgStatusResponse.json();
     expect(tgStatusJson.success).toBe(true);
@@ -197,8 +207,6 @@ test.describe("Partner Center Business Plan E2E (Real FE + BE + DB)", () => {
     const connectToken = tokenText?.replace("/start ", "").trim() || "";
     expect(connectToken).toMatch(/^fs_/);
 
-    await expect(page.getByPlaceholder("Nhập địa chỉ đón khách...")).toBeVisible();
-    await expect(page.getByText("Địa chỉ đón khách (đồng bộ tọa độ bản đồ):")).toBeVisible();
     await expect(page.getByText("Thông báo đơn mới qua Telegram")).toBeVisible();
     const qrImg = page.getByAltText("QR kết nối Telegram Bot");
     await expect(qrImg).toBeVisible();
@@ -226,6 +234,9 @@ test.describe("Partner Center Business Plan E2E (Real FE + BE + DB)", () => {
     expect(webhookJson.action).toBe("CONNECTED");
 
     // Click "Kiểm tra kết nối" in UI -> should show connected state + "Ngắt kết nối" button
+    if (await closePromo.isVisible().catch(() => false)) {
+      await closePromo.click();
+    }
     await page.getByRole("button", { name: "Kiểm tra kết nối" }).click();
     await expect(page.getByText("Đã kết nối Telegram")).toBeVisible();
     await expect(page.getByText("@e2e_partner_bot")).toBeVisible();

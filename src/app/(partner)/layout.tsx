@@ -19,6 +19,8 @@ import {
   Star,
   Volume2,
   VolumeX,
+  BarChart3,
+  BellRing,
 } from "lucide-react";
 import { useAppSelector } from "@/redux/hooks";
 import { PartnerRoleGuard } from "@/components/auth/PartnerRoleGuard";
@@ -36,12 +38,14 @@ export default function PartnerLayout({
 
   const navigation = [
     { name: "Tổng quan", href: "/partner/dashboard", icon: LayoutDashboard },
+    { name: "Thống kê doanh thu", href: "/partner/analytics", icon: BarChart3 },
     { name: "Trợ lý cứu tồn JEV", href: "/partner/rescue", icon: ShieldCheck },
     { name: "Quản lý món ăn", href: "/partner/listings", icon: UtensilsCrossed },
     { name: "Đăng món mới", href: "/partner/listings/new", icon: PlusCircle },
     { name: "Đơn hàng đến", href: "/partner/orders", icon: ShoppingBag },
     { name: "Đánh giá của khách", href: "/partner/reviews", icon: Star },
-    { name: "Cài đặt quán", href: "/partner/settings", icon: Settings },
+    { name: "Hồ sơ kinh doanh", href: "/partner/settings", icon: Settings },
+    { name: "Cài đặt thông báo", href: "/partner/notifications", icon: BellRing },
   ];
 
   return (
