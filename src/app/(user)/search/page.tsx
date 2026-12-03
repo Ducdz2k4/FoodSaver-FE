@@ -104,6 +104,7 @@ function DiscoverContent() {
   const sessionKey = useMemo(() => getDiscoverySessionKey(user?.id), [user?.id]);
 
   const [searchTerm, setSearchTerm] = useState(initialQuery);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState<FoodCategory | "ALL">("ALL");
   const [activeTab, setActiveTab] = useState<QuickTab>("FOR_YOU");
   const [radiusKm, setRadiusKm] = useState<number>(5);
@@ -114,19 +115,28 @@ function DiscoverContent() {
   const [selectedStoreKey, setSelectedStoreKey] = useState<string | null>(null);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
     if (initialQuery) {
       if (initialQuery === "urgent") {
         setActiveTab("EXPIRY");
         setSearchTerm("");
+        setDebouncedSearch("");
         toast.info("Đã lọc các món sắp hết hạn cần giải cứu kịp giờ!");
       } else {
         setSearchTerm(initialQuery);
+        setDebouncedSearch(initialQuery.trim());
       }
     }
   }, [initialQuery]);
 
   const { data: feedData, isLoading, isFetching } = useGetDiscoveryFeedQuery({
-    search: searchTerm.trim() || undefined,
+    search: debouncedSearch || undefined,
     category: selectedCategory !== "ALL" ? selectedCategory : undefined,
     lat: deliveryLoc.lat,
     lng: deliveryLoc.lng,
