@@ -28,7 +28,9 @@ import { SimpleUserSelect } from "@/components/user-component/common/UserSelect"
 import { useGetPartnerListingsQuery } from "@/redux/api/listingApi";
 import {
   useGetPartnerOrdersQuery,
+  useGetPartnerDashboardStatsQuery,
   useGetPartnerFinanceSummaryQuery,
+  useGetPartnerPayoutsQuery,
   useRequestPayoutMutation,
 } from "@/redux/api/orderApi";
 import {
@@ -36,11 +38,23 @@ import {
   useUpdateMyPartnerProfileMutation,
 } from "@/redux/api/partnerApi";
 import { toast } from "sonner";
+import { formatVietnamDateTime } from "@/lib/dateUtils";
 
 export default function PartnerDashboardPage() {
+  const [period, setPeriod] = useState<"today" | "7d" | "30d" | "all">("today");
   const { data: realListings, isLoading: isListingsLoading } = useGetPartnerListingsQuery();
   const { data: realOrders, isLoading: isOrdersLoading } = useGetPartnerOrdersQuery();
+  const { data: dashboardStats } = useGetPartnerDashboardStatsQuery({ period });
   const { data: financeSummary, isLoading: isFinanceLoading, refetch: refetchFinance } = useGetPartnerFinanceSummaryQuery(undefined, { pollingInterval: 60000, refetchOnMountOrArgChange: true });
+  const [payoutSearch, setPayoutSearch] = useState("");
+  const [payoutStatusFilter, setPayoutStatusFilter] = useState("ALL");
+  const [payoutPage, setPayoutPage] = useState(1);
+  const { data: payoutsPaged } = useGetPartnerPayoutsQuery({
+    search: payoutSearch || undefined,
+    status: payoutStatusFilter !== "ALL" ? payoutStatusFilter : undefined,
+    page: payoutPage,
+    limit: 6,
+  });
   const [requestPayoutMutation, { isLoading: isRequestingPayout }] = useRequestPayoutMutation();
 
   // Store status (isOpen)
@@ -49,7 +63,9 @@ export default function PartnerDashboardPage() {
 
   const isStoreOpen = partnerProfile?.isOpen ?? partnerProfile?.metadata?.isOpen ?? true;
 
+  const [confirmCloseModalOpen, setConfirmCloseModalOpen] = useState(false);
   const [payoutModalOpen, setPayoutModalOpen] = useState(false);
+  const [payoutIdempotencyKey, setPayoutIdempotencyKey] = useState<string>("");
   const [payoutAmount, setPayoutAmount] = useState<number>(100000);
   const [bankName, setBankName] = useState("Vietcombank");
   const [bankAccountNo, setBankAccountNo] = useState("");
@@ -58,41 +74,57 @@ export default function PartnerDashboardPage() {
   const listings = realListings || [];
   const orders = realOrders || [];
 
-  const completedOrders = orders.filter((order) => order.status === "COMPLETED");
-  const totalSavedCount = completedOrders.reduce((total, order) => total + order.quantity, 0);
-  const totalRevenue = completedOrders.reduce((total, order) => total + order.totalPrice, 0);
-  const totalCo2Avoided = Math.round(totalSavedCount * 2.5);
-  const pendingOrdersCount = orders.filter((o) => o.status === "PENDING").length;
-  const completedOrdersDescription = completedOrders.length > 0
-    ? `Từ ${completedOrders.length} đơn hoàn tất`
-    : "Chưa có đơn hoàn tất";
+  const currentSnapshot = dashboardStats?.current || {
+    pendingOrdersCount: orders.filter((o) => o.status === "PENDING" || o.status === "PAID").length,
+    preparingOrdersCount: orders.filter((o) => o.status === "ACCEPTED" || o.status === "PREPARING").length,
+    readyOrdersCount: orders.filter((o) => o.status === "READY").length,
+    deliveringOrdersCount: orders.filter((o) => o.status === "HANDED_OVER").length,
+    closingSoonListingsCount: 0,
+  };
+  const periodStats = dashboardStats?.periodStats || {
+    completedOrdersCount: 0,
+    totalSavedPortions: 0,
+    gmv: 0,
+    platformFee: 0,
+    netRevenue: 0,
+    co2AvoidedKg: 0,
+  };
+
+  const completedOrdersDescription =
+    periodStats.completedOrdersCount > 0
+      ? `Từ ${periodStats.completedOrdersCount} đơn hoàn tất trong kỳ`
+      : "Chưa có đơn hoàn tất trong kỳ";
 
   const stats = [
     {
-      title: "Suất ăn đã cứu",
-      value: `${totalSavedCount} suất`,
-      change: completedOrdersDescription,
-      icon: UtensilsCrossed,
-      color: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    },
-    {
-      title: "Doanh thu hoàn tất",
-      value: `${totalRevenue.toLocaleString("vi-VN")}đ`,
-      change: completedOrdersDescription,
+      title: "Tiền hàng (GMV) trong kỳ",
+      value: `${periodStats.gmv.toLocaleString("vi-VN")}đ`,
+      change: `Phí sàn: ${periodStats.platformFee.toLocaleString("vi-VN")}đ`,
+      href: "/partner/orders?status=COMPLETED",
       icon: DollarSign,
       color: "bg-blue-50 text-blue-700 border-blue-200",
     },
     {
-      title: "CO2 giảm phát thải",
-      value: `${totalCo2Avoided.toLocaleString("vi-VN")} kg`,
-      change: completedOrders.length > 0 ? "Ước tính từ đơn hoàn tất" : "Chưa có dữ liệu ước tính",
-      icon: Leaf,
+      title: "Quán thực nhận (trước điều chỉnh)",
+      value: `${periodStats.netRevenue.toLocaleString("vi-VN")}đ`,
+      change: completedOrdersDescription,
+      href: "/partner/orders?status=COMPLETED",
+      icon: Wallet,
+      color: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    },
+    {
+      title: "Suất ăn đã cứu trong kỳ",
+      value: `${periodStats.totalSavedPortions} suất`,
+      change: `Giảm ~${periodStats.co2AvoidedKg.toLocaleString("vi-VN")} kg CO2`,
+      href: "/partner/orders?status=COMPLETED",
+      icon: UtensilsCrossed,
       color: "bg-[#79e4a7]/20 text-[#00615f] border-[#79e4a7]/40",
     },
     {
-      title: "Đơn mới cần duyệt",
-      value: `${pendingOrdersCount} đơn`,
-      change: pendingOrdersCount > 0 ? "Cần xác nhận chuẩn bị" : "Đã xử lý hết",
+      title: "Đơn đang chờ quán nhận (Hiện tại)",
+      value: `${currentSnapshot.pendingOrdersCount} đơn`,
+      change: `Đang chuẩn bị: ${currentSnapshot.preparingOrdersCount} · Sẵn sàng: ${currentSnapshot.readyOrdersCount}`,
+      href: "/partner/orders?status=PENDING",
       icon: ShoppingBag,
       color: "bg-amber-50 text-amber-700 border-amber-200",
     },
@@ -100,6 +132,7 @@ export default function PartnerDashboardPage() {
 
   const availableBalance = financeSummary?.availableBalance || 0;
   const pendingBalance = financeSummary?.pendingBalance || 0;
+  const pendingPayoutBalance = (financeSummary as any)?.pendingPayoutBalance || 0;
   const cashDebtBalance = financeSummary?.cashDebtBalance || 0;
   const debtLimit = financeSummary?.debtLimit || 500000;
   const minPayoutAmount = financeSummary?.minPayoutAmount ?? 50000;
@@ -113,19 +146,27 @@ export default function PartnerDashboardPage() {
     "Cửa hàng đang bị tạm đình chỉ hoạt động do kiểm tra hậu kiểm / ATTP.";
   const debtPercent = Math.min(100, Math.round((cashDebtBalance / debtLimit) * 100));
 
-  const handleToggleStoreStatus = async () => {
-    const nextStatus = !isStoreOpen;
+  const executeStoreStatusToggle = async (nextStatus: boolean) => {
     try {
       await updateProfileMutation({ isOpen: nextStatus }).unwrap();
       if (nextStatus) {
-        toast.success("✓ Đã mở cửa nhận đơn! Món ăn của quán đang hiển thị bình thường trên chợ cứu trợ.");
+        toast.success("Đã mở cửa nhận đơn! Các lô còn hàng, còn hạn hợp lệ đã sẵn sàng.");
       } else {
-        toast.warning("Đã tạm đóng cửa quán! Khách hàng sẽ thấy thông báo quán đang tạm dừng nhận đơn.");
+        toast.warning("Đã tạm đóng cửa quán! Đã dừng nhận đơn mới; các đơn đang có vẫn tiếp tục xử lý.");
       }
       refetchProfile();
     } catch (err: any) {
-      toast.error(err?.data?.message || "Không thể thay đổi trạng thái mở cửa quán");
+      toast.error(err?.data?.message || "Không thể thay đổi trạng thái mở cửa quán. Trạng thái cũ được giữ nguyên.");
     }
+  };
+
+  const handleToggleStoreStatus = () => {
+    const nextStatus = !isStoreOpen;
+    if (!nextStatus) {
+      setConfirmCloseModalOpen(true);
+      return;
+    }
+    void executeStoreStatusToggle(true);
   };
 
   const handleOpenPayout = () => {
@@ -133,12 +174,17 @@ export default function PartnerDashboardPage() {
       toast.error(`Số dư khả dụng tối thiểu để rút tiền là ${minPayoutAmount.toLocaleString("vi-VN")}đ!`);
       return;
     }
+    setPayoutIdempotencyKey(`po_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
     setPayoutAmount(Math.min(availableBalance, Math.max(minPayoutAmount, 100000)));
     setPayoutModalOpen(true);
   };
 
   const handleSubmitPayout = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!Number.isInteger(payoutAmount) || payoutAmount <= 0) {
+      toast.error("Số tiền rút phải là số nguyên VND hợp lệ!");
+      return;
+    }
     if (payoutAmount < minPayoutAmount) {
       toast.error(`Số tiền rút tối thiểu là ${minPayoutAmount.toLocaleString("vi-VN")}đ!`);
       return;
@@ -158,13 +204,15 @@ export default function PartnerDashboardPage() {
         bankName,
         bankAccountNo: bankAccountNo.trim(),
         bankAccountName: bankAccountName.trim().toUpperCase(),
+        idempotencyKey: payoutIdempotencyKey || undefined,
       }).unwrap();
 
-      toast.success("✓ Đã gửi yêu cầu rút tiền thành công! Ban Quản Trị đang xử lý đối soát.");
+      toast.success("Đã gửi yêu cầu rút tiền thành công! Ban Quản Trị đang xử lý đối soát.");
       setPayoutModalOpen(false);
       refetchFinance();
     } catch (err: any) {
-      toast.error(err?.data?.message || "Yêu cầu rút tiền thất bại");
+      toast.error(err?.data?.message || "Yêu cầu rút tiền thất bại. Vui lòng kiểm tra lại ngưỡng rút và số dư.");
+      refetchFinance();
     }
   };
 
@@ -283,14 +331,83 @@ export default function PartnerDashboardPage() {
         </div>
       )}
 
-      {/* 4 Stat Cards */}
+      {/* 3 Câu hỏi vận hành đầu màn hình + Bộ lọc kỳ & Giờ chốt Việt Nam */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 bg-white p-1 rounded-2xl border border-stone-200">
+            {(
+              [
+                { id: "today", label: "Hôm nay" },
+                { id: "7d", label: "7 ngày" },
+                { id: "30d", label: "30 ngày" },
+                { id: "all", label: "Toàn bộ" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPeriod(opt.id)}
+                className={`px-3 py-1 rounded-xl text-xs font-bold transition ${
+                  period === opt.id
+                    ? "bg-[#00615f] text-white"
+                    : "text-stone-600 hover:bg-stone-100"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {dashboardStats?.asOf && (
+            <span className="text-[11px] font-medium text-stone-500">
+              Chốt số liệu (Giờ Việt Nam): <strong>{formatVietnamDateTime(dashboardStats.asOf)}</strong>
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <Link
+            href="/partner/orders?status=PENDING"
+            className="p-4 rounded-2xl bg-amber-50 border border-amber-200 hover:border-amber-300 transition flex items-center justify-between"
+          >
+            <div>
+              <span className="text-[11px] font-bold text-amber-800 block">1. Đơn cần nhận ngay</span>
+              <strong className="text-lg font-black text-amber-950">{currentSnapshot.pendingOrdersCount} đơn</strong>
+            </div>
+            <ArrowRight className="size-4 text-amber-700" />
+          </Link>
+          <Link
+            href="/partner/listings?status=EXPIRING_SOON"
+            className="p-4 rounded-2xl bg-rose-50 border border-rose-200 hover:border-rose-300 transition flex items-center justify-between"
+          >
+            <div>
+              <span className="text-[11px] font-bold text-rose-800 block">2. Lô sắp đóng khung nhận (≤2h)</span>
+              <strong className="text-lg font-black text-rose-950">{currentSnapshot.closingSoonListingsCount} lô</strong>
+            </div>
+            <ArrowRight className="size-4 text-rose-700" />
+          </Link>
+          <button
+            type="button"
+            onClick={handleOpenPayout}
+            className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 hover:border-emerald-300 transition flex items-center justify-between text-left"
+          >
+            <div>
+              <span className="text-[11px] font-bold text-emerald-800 block">3. Có thể rút thực tế ngay</span>
+              <strong className="text-lg font-black text-emerald-950">{availableBalance.toLocaleString("vi-VN")}đ</strong>
+            </div>
+            <ArrowUpRight className="size-4 text-emerald-700" />
+          </button>
+        </div>
+      </div>
+
+      {/* 4 Stat Cards (Clickable) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
         {stats.map((stat, i) => {
           const Icon = stat.icon;
           return (
-            <div
+            <Link
               key={i}
-              className="bg-white p-5 rounded-3xl border border-stone-200/80 shadow-sm space-y-3"
+              href={stat.href}
+              className="bg-white p-5 rounded-3xl border border-stone-200/80 shadow-sm hover:border-[#00615f]/40 transition space-y-3 block"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-stone-500">{stat.title}</span>
@@ -306,7 +423,7 @@ export default function PartnerDashboardPage() {
                   {stat.change}
                 </p>
               </div>
-            </div>
+            </Link>
           );
         })}
       </div>
@@ -338,38 +455,51 @@ export default function PartnerDashboardPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
           {/* Card 1: Số dư khả dụng */}
           <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/15 space-y-1">
             <span className="text-xs text-emerald-200 font-bold block">
-              Số dư khả dụng (Có thể rút ngay)
+              Số dư khả dụng (Rút ngay)
             </span>
-            <div className="text-2xl sm:text-3xl font-black font-mono tracking-tight text-white">
-              {availableBalance.toLocaleString("vi-VN")}đ
+            <div className="text-2xl font-black font-mono tracking-tight text-white">
+              {isFinanceLoading ? "..." : `${availableBalance.toLocaleString("vi-VN")}đ`}
             </div>
             <p className="text-[11px] text-emerald-200/80">
-              Tiền từ đơn online đã hoàn tất đối soát sau khi trừ 10% phí dịch vụ.
+              Tiền đơn online đã quyết toán sau phí dịch vụ.
             </p>
           </div>
 
-          {/* Card 2: Tiền chờ đối soát */}
+          {/* Card 2: Tiền chờ quyết toán */}
           <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/15 space-y-1">
             <span className="text-xs text-emerald-200 font-bold block">
-              Tiền chờ đối soát (Đơn đang xử lý)
+              Tiền chờ quyết toán (24h)
             </span>
-            <div className="text-2xl sm:text-3xl font-black font-mono tracking-tight text-amber-300">
-              {pendingBalance.toLocaleString("vi-VN")}đ
+            <div className="text-2xl font-black font-mono tracking-tight text-amber-300">
+              {isFinanceLoading ? "..." : `${pendingBalance.toLocaleString("vi-VN")}đ`}
             </div>
             <p className="text-[11px] text-emerald-200/80">
-              Đang tạm giữ cho các đơn hàng chưa hoàn tất. Tự động chuyển vào số dư khả dụng khi khách xác nhận đã nhận hàng.
+              Tạm giữ đến khi đơn hoàn tất & qua cửa sổ đối soát.
             </p>
           </div>
 
-          {/* Card 3: Nợ phí dịch vụ tiền mặt */}
+          {/* Card 3: Tiền đang chờ rút */}
+          <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/15 space-y-1">
+            <span className="text-xs text-emerald-200 font-bold block">
+              Tiền đang chờ rút (Payout)
+            </span>
+            <div className="text-2xl font-black font-mono tracking-tight text-sky-200">
+              {isFinanceLoading ? "..." : `${pendingPayoutBalance.toLocaleString("vi-VN")}đ`}
+            </div>
+            <p className="text-[11px] text-emerald-200/80">
+              Đã khóa khỏi khả dụng, chờ Admin/ngân hàng giải ngân.
+            </p>
+          </div>
+
+          {/* Card 4: Nợ phí dịch vụ tiền mặt */}
           <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/15 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs text-emerald-200 font-bold">
-                Nợ phí dịch vụ đơn tiền mặt (Receivable)
+                Công nợ COD (Receivable)
               </span>
               {debtPercent >= 80 && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 bg-amber-900/50 px-2 py-0.5 rounded-md">
@@ -378,8 +508,8 @@ export default function PartnerDashboardPage() {
               )}
             </div>
 
-            <div className="text-2xl sm:text-3xl font-black font-mono tracking-tight text-white">
-              {cashDebtBalance.toLocaleString("vi-VN")}đ
+            <div className="text-2xl font-black font-mono tracking-tight text-white">
+              {isFinanceLoading ? "..." : `${cashDebtBalance.toLocaleString("vi-VN")}đ`}
             </div>
 
             {/* Progress bar */}
@@ -394,7 +524,7 @@ export default function PartnerDashboardPage() {
               </div>
               <div className="flex justify-between text-[10px] text-emerald-200/80">
                 <span>Đã nợ: {debtPercent}%</span>
-                <span>Hạn mức tối đa: {debtLimit.toLocaleString("vi-VN")}đ</span>
+                <span>Hạn mức: {debtLimit.toLocaleString("vi-VN")}đ</span>
               </div>
             </div>
           </div>
@@ -418,16 +548,45 @@ export default function PartnerDashboardPage() {
             </ul>
           </div>
         )}
-        {(financeSummary?.recentPayouts?.length ?? 0) > 0 && (
-          <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/15 space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-bold text-emerald-100">
-              <span>Lịch sử yêu cầu rút tiền gần đây</span>
-              <span className="text-[11px] font-normal text-emerald-200/80">
-                Mức rút tối thiểu: {minPayoutAmount.toLocaleString("vi-VN")}đ
-              </span>
-            </div>
+        <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/15 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-100">
+            <span>Tra cứu lịch sử yêu cầu rút tiền ({payoutsPaged?.meta?.total ?? financeSummary?.recentPayouts?.length ?? 0})</span>
+            <span className="text-[11px] font-normal text-emerald-200/80">
+              Mức rút tối thiểu: {minPayoutAmount.toLocaleString("vi-VN")}đ
+            </span>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={payoutSearch}
+              onChange={(e) => {
+                setPayoutSearch(e.target.value);
+                setPayoutPage(1);
+              }}
+              placeholder="Tìm mã yêu cầu (PO...), mã UNC ngân hàng..."
+              className="flex-1 px-3 py-1.5 rounded-xl bg-black/20 border border-white/15 text-xs text-white placeholder:text-emerald-200/50"
+            />
+            <select
+              value={payoutStatusFilter}
+              onChange={(e) => {
+                setPayoutStatusFilter(e.target.value);
+                setPayoutPage(1);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-black/20 border border-white/15 text-xs text-white"
+            >
+              <option value="ALL" className="text-stone-900">Mọi trạng thái</option>
+              <option value="REQUESTED" className="text-stone-900">Chờ duyệt</option>
+              <option value="PROCESSING" className="text-stone-900">Đang xử lý</option>
+              <option value="RECONCILING" className="text-stone-900">Đang đối soát</option>
+              <option value="COMPLETED" className="text-stone-900">Đã chi</option>
+              <option value="REJECTED" className="text-stone-900">Bị từ chối</option>
+            </select>
+          </div>
+          {(payoutsPaged?.payouts || financeSummary?.recentPayouts || []).length === 0 ? (
+            <p className="text-xs text-emerald-200/75 py-2">Không có yêu cầu rút tiền nào khớp điều kiện.</p>
+          ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {financeSummary!.recentPayouts!.slice(0, 4).map((p) => {
+              {(payoutsPaged?.payouts || financeSummary?.recentPayouts || []).map((p: any) => {
                 const statusBadge =
                   p.status === "COMPLETED"
                     ? "bg-emerald-400/20 text-emerald-100 border-emerald-300/40"
@@ -438,14 +597,14 @@ export default function PartnerDashboardPage() {
                     : "bg-sky-400/20 text-sky-100 border-sky-300/40";
                 const statusLabel =
                   p.status === "COMPLETED"
-                    ? "Đã giải ngân"
+                    ? "Đã chi"
                     : p.status === "REJECTED"
                     ? "Bị từ chối"
                     : p.status === "RECONCILING"
-                    ? "Đang tra soát"
+                    ? "Đang đối soát"
                     : p.status === "PROCESSING"
                     ? "Đang xử lý"
-                    : "Chờ duyệt";
+                    : "Chờ xử lý";
                 return (
                   <div
                     key={p.id}
@@ -462,25 +621,48 @@ export default function PartnerDashboardPage() {
                     {p.bankName && <BankIdentity bank={p.bankName} />}
                     {p.bankReferenceCode && (
                       <div className="text-[11px] text-emerald-200 font-mono">
-                        Mã UNC: {p.bankReferenceCode}
+                        Tham chiếu ngân hàng: {p.bankReferenceCode}
                       </div>
                     )}
                     {p.rejectionReason && (
                       <div className="text-[11px] text-rose-200">
-                        Lý do từ chối: {p.rejectionReason}
+                        Lý do từ chối (đã hoàn về khả dụng): {p.rejectionReason}
                       </div>
                     )}
                     {p.reconcileNote && (
                       <div className="text-[11px] text-amber-200">
-                        Ghi chú tra soát: {p.reconcileNote}
+                        Đang đối soát: {p.reconcileNote}
                       </div>
                     )}
                   </div>
                 );
               })}
             </div>
-          </div>
-        )}
+          )}
+          {(payoutsPaged?.meta?.totalPages || 1) > 1 && (
+            <div className="flex items-center justify-between text-[11px] text-emerald-100 pt-1">
+              <span>Trang {payoutsPaged?.meta.page} / {payoutsPaged?.meta.totalPages}</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={payoutPage <= 1}
+                  onClick={() => setPayoutPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 disabled:opacity-40"
+                >
+                  Trước
+                </button>
+                <button
+                  type="button"
+                  disabled={payoutPage >= (payoutsPaged?.meta.totalPages || 1)}
+                  onClick={() => setPayoutPage((p) => p + 1)}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 disabled:opacity-40"
+                >
+                  Sau
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 2 Blocks: Món cận date cần lưu ý & Đơn hàng mới */}
@@ -696,6 +878,49 @@ export default function PartnerDashboardPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Modal xác nhận tạm đóng cửa quán */}
+      {confirmCloseModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-xl border border-stone-200">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="size-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-black text-stone-900">
+                  Xác nhận tạm nghỉ nhận đơn mới?
+                </h3>
+                <p className="text-xs text-stone-600 leading-relaxed">
+                  Hiện có <strong>{currentSnapshot.pendingOrdersCount}</strong> đơn đang chờ nhận,{" "}
+                  <strong>{currentSnapshot.preparingOrdersCount}</strong> đơn đang chuẩn bị và{" "}
+                  <strong>{currentSnapshot.readyOrdersCount}</strong> đơn sẵn sàng bàn giao.
+                </p>
+                <p className="text-xs text-stone-500">
+                  Khi xác nhận, mọi điểm vào (kể cả link cũ) sẽ ngừng nhận đơn mới; các đơn đang có vẫn được xử lý theo cam kết.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCloseModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-bold text-stone-700"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingStoreStatus}
+                onClick={() => {
+                  setConfirmCloseModalOpen(false);
+                  void executeStoreStatusToggle(false);
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-xs font-bold text-white"
+              >
+                Xác nhận tạm nghỉ
+              </button>
+            </div>
           </div>
         </div>
       )}

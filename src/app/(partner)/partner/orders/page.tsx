@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   XCircle,
@@ -18,14 +19,19 @@ import {
   ShieldCheck,
   PackageCheck,
   AlertCircle,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
-import { OrderDTO, FulfillmentType } from "@/types/contract";
+import { OrderDTO, OrderStatus } from "@/types/contract";
 import {
-  useGetPartnerOrdersQuery,
+  useGetPartnerOrdersPagedQuery,
   useUpdatePartnerOrderStatusMutation,
   useRespondBargainMutation,
   useConfirmHandoverMutation,
+  useProposeOrderAdjustmentMutation,
 } from "@/redux/api/orderApi";
 import { OrderChatModal } from "@/components/common/OrderChatModal";
 import { ManagementThumbnail } from "@/components/common/ManagementThumbnail";
@@ -35,16 +41,34 @@ import { toast } from "sonner";
 type FulfillmentFilter = "ALL" | "PICKUP" | "DELIVERY";
 
 export default function PartnerOrdersPage() {
-  const { data: realOrders, isLoading, isFetching, refetch } = useGetPartnerOrdersQuery();
-  const [updateStatusMutation] = useUpdatePartnerOrderStatusMutation();
+  const searchParams = useSearchParams();
+  const initialStatusParam = (searchParams.get("status") as OrderStatus | "ALL") || "ALL";
+
+  const [fulfillmentFilter, setFulfillmentFilter] = useState<FulfillmentFilter>("ALL");
+  const [statusFilter, setStatusFilter] = useState<OrderStatus | "ALL">(initialStatusParam);
+  const [searchText, setSearchText] = useState("");
+  const [page, setPage] = useState(1);
+
+  const { data: pagedData, isLoading, isFetching, refetch } = useGetPartnerOrdersPagedQuery({
+    status: statusFilter,
+    fulfillmentType: fulfillmentFilter,
+    search: searchText || undefined,
+    page,
+    limit: 20,
+  });
+  const [updateStatusMutation, { isLoading: isUpdatingStatus }] = useUpdatePartnerOrderStatusMutation();
   const [respondBargainMutation] = useRespondBargainMutation();
   const [confirmHandoverMutation, { isLoading: isHandingOver }] = useConfirmHandoverMutation();
+  const [proposeAdjustmentMutation, { isLoading: isProposingAdjustment }] = useProposeOrderAdjustmentMutation();
   const { socket } = useSocket();
 
-  const orders = useMemo(() => realOrders || [], [realOrders]);
+  const orders = useMemo(() => pagedData?.orders || [], [pagedData]);
+  const meta = pagedData?.meta || { total: 0, page: 1, limit: 20, totalPages: 1 };
 
-  // Filter state
-  const [fulfillmentFilter, setFulfillmentFilter] = useState<FulfillmentFilter>("ALL");
+  // Shortage / Quantity Adjustment Modal
+  const [adjustTargetOrder, setAdjustTargetOrder] = useState<OrderDTO | null>(null);
+  const [adjustNewQty, setAdjustNewQty] = useState<number>(1);
+  const [adjustReason, setAdjustReason] = useState("");
 
   // Handover OTP Modal State
   const [handoverModalOpen, setHandoverModalOpen] = useState(false);
@@ -65,28 +89,31 @@ export default function PartnerOrdersPage() {
     if (!socket) return;
 
     const handleReceiveBargain = (data: any) => {
+      if (data.fulfillmentType === "PICKUP" || data.fulfillmentType === "STORE_PICKUP") {
+        return;
+      }
       setActiveBargainOrder(data);
       setCounterFee(data.proposedFee);
       setBargainModalOpen(true);
-      toast.info(`⚡ Khách chém giá ship: ${data.proposedFee.toLocaleString("vi-VN")}đ!`, {
+      toast.info(`Khách đề xuất phí giao: ${data.proposedFee.toLocaleString("vi-VN")}đ!`, {
         description: `Đơn #${data.orderNumber} của ${data.customerName}`,
       });
     };
 
+    const handleConnect = () => {
+      refetch();
+    };
+
     socket.on("RECEIVE_BARGAIN_REQUEST", handleReceiveBargain);
+    socket.on("connect", handleConnect);
 
     return () => {
       socket.off("RECEIVE_BARGAIN_REQUEST", handleReceiveBargain);
+      socket.off("connect", handleConnect);
     };
-  }, [socket]);
+  }, [socket, refetch]);
 
-  const filteredOrders = useMemo(() => {
-    if (fulfillmentFilter === "ALL") return orders;
-    if (fulfillmentFilter === "PICKUP") {
-      return orders.filter((o) => o.fulfillmentType === "PICKUP" || o.fulfillmentType === "STORE_PICKUP");
-    }
-    return orders.filter((o) => o.fulfillmentType === "DELIVERY" || o.fulfillmentType === "PARTNER_DELIVERY");
-  }, [orders, fulfillmentFilter]);
+  const filteredOrders = orders;
 
   const handleBargainAction = async (accepted: boolean) => {
     if (!activeBargainOrder) return;
@@ -172,6 +199,29 @@ export default function PartnerOrdersPage() {
     setChatModalOpen(true);
   };
 
+  const handleOpenAdjustModal = (order: OrderDTO) => {
+    setAdjustTargetOrder(order);
+    setAdjustNewQty(Math.max(1, order.quantity - 1));
+    setAdjustReason("Thiếu hàng thực tế tại quầy");
+  };
+
+  const handleSubmitAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustTargetOrder) return;
+    try {
+      await proposeAdjustmentMutation({
+        id: adjustTargetOrder.id,
+        newQuantity: adjustNewQty,
+        reason: adjustReason.trim() || undefined,
+      }).unwrap();
+      toast.success("Đã gửi đề xuất điều chỉnh số lượng cho khách xác nhận.");
+      setAdjustTargetOrder(null);
+      refetch();
+    } catch (err: any) {
+      toast.error(err?.data?.message || "Không thể gửi đề xuất điều chỉnh số lượng.");
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -186,23 +236,67 @@ export default function PartnerOrdersPage() {
         {(isLoading || isFetching) && <Loader2 className="size-5 animate-spin text-[#00615f]" />}
       </div>
 
+      {/* Search & Status Filter */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="size-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => {
+              setSearchText(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Tìm theo mã đơn (#FS...), tên khách, SĐT hoặc tên món..."
+            className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white border border-stone-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00615f]/20"
+          />
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as OrderStatus | "ALL");
+            setPage(1);
+          }}
+          className="px-4 py-2.5 rounded-2xl bg-white border border-stone-200 text-xs font-bold text-stone-700"
+        >
+          <option value="ALL">Mọi trạng thái đơn</option>
+          <option value="AWAITING_PAYMENT">Chờ khách thanh toán</option>
+          <option value="PAID">Đã thanh toán (Chờ quán nhận)</option>
+          <option value="PENDING">Chờ quán xác nhận</option>
+          <option value="ACCEPTED">Đang chuẩn bị</option>
+          <option value="READY">Sẵn sàng bàn giao</option>
+          <option value="HANDED_OVER">Đã bàn giao (Chờ khách chốt)</option>
+          <option value="COMPLETED">Hoàn tất</option>
+          <option value="DISPUTED">Đang tranh chấp / Sự cố</option>
+          <option value="CANCELLED">Đã hủy</option>
+          <option value="REJECTED">Đã từ chối</option>
+          <option value="EXPIRED">Hết hạn giữ chỗ</option>
+        </select>
+      </div>
+
       {/* Tabs Filter theo hình thức nhận hàng */}
-      <div className="flex gap-2 border-b border-stone-200 pb-2">
+      <div className="flex flex-wrap gap-2 border-b border-stone-200 pb-2">
         <button
           type="button"
-          onClick={() => setFulfillmentFilter("ALL")}
+          onClick={() => {
+            setFulfillmentFilter("ALL");
+            setPage(1);
+          }}
           className={`px-4 py-2 rounded-2xl text-xs font-bold transition ${
             fulfillmentFilter === "ALL"
               ? "bg-[#00615f] text-white shadow-sm"
               : "bg-white text-stone-600 hover:bg-stone-100 border border-stone-200"
           }`}
         >
-          Tất cả đơn ({orders.length})
+          Tất cả ({meta.total})
         </button>
 
         <button
           type="button"
-          onClick={() => setFulfillmentFilter("PICKUP")}
+          onClick={() => {
+            setFulfillmentFilter("PICKUP");
+            setPage(1);
+          }}
           className={`px-4 py-2 rounded-2xl text-xs font-bold transition flex items-center gap-1.5 ${
             fulfillmentFilter === "PICKUP"
               ? "bg-[#00615f] text-white shadow-sm"
@@ -210,12 +304,15 @@ export default function PartnerOrdersPage() {
           }`}
         >
           <ShoppingBag className="size-3.5" />
-          <span>Tới quán lấy ({orders.filter((o) => o.fulfillmentType === "PICKUP" || o.fulfillmentType === "STORE_PICKUP").length})</span>
+          <span>Tới quán lấy</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setFulfillmentFilter("DELIVERY")}
+          onClick={() => {
+            setFulfillmentFilter("DELIVERY");
+            setPage(1);
+          }}
           className={`px-4 py-2 rounded-2xl text-xs font-bold transition flex items-center gap-1.5 ${
             fulfillmentFilter === "DELIVERY"
               ? "bg-[#00615f] text-white shadow-sm"
@@ -223,7 +320,7 @@ export default function PartnerOrdersPage() {
           }`}
         >
           <Truck className="size-3.5" />
-          <span>Quán tự giao ({orders.filter((o) => o.fulfillmentType === "DELIVERY" || o.fulfillmentType === "PARTNER_DELIVERY").length})</span>
+          <span>Quán tự giao</span>
         </button>
       </div>
 
@@ -263,12 +360,27 @@ export default function PartnerOrdersPage() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                        order.paymentStatus === "PAID"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : order.paymentStatus === "REFUNDED"
+                          ? "bg-stone-100 text-stone-600 border border-stone-200"
+                          : "bg-amber-50 text-amber-700 border border-amber-200"
+                      }`}
+                    >
+                      {order.paymentStatus === "PAID"
+                        ? "Đã thanh toán"
+                        : order.paymentStatus === "REFUNDED"
+                        ? "Đã hoàn tiền"
+                        : "Chưa thanh toán"}
+                    </span>
                     <span
                       className={`inline-flex px-3 py-1 rounded-full text-xs font-bold w-fit ${
-                        order.status === "PENDING"
+                        order.status === "PENDING" || order.status === "AWAITING_PAYMENT"
                           ? "bg-amber-100 text-amber-800"
-                          : order.status === "ACCEPTED" || order.status === "PREPARING"
+                          : order.status === "PAID" || order.status === "ACCEPTED" || order.status === "PREPARING"
                           ? "bg-emerald-100 text-emerald-800"
                           : order.status === "READY"
                           ? "bg-teal-100 text-teal-800"
@@ -276,19 +388,24 @@ export default function PartnerOrdersPage() {
                           ? "bg-blue-100 text-blue-800"
                           : order.status === "COMPLETED"
                           ? "bg-emerald-600 text-white"
+                          : order.status === "DISPUTED"
+                          ? "bg-orange-100 text-orange-800"
                           : order.status === "REJECTED" || order.status === "CANCELLED" || order.status === "EXPIRED"
                           ? "bg-rose-100 text-rose-700"
                           : "bg-stone-100 text-stone-600"
                       }`}
                     >
-                      {order.status === "PENDING" && "Chờ xác nhận"}
+                      {order.status === "AWAITING_PAYMENT" && "Chờ khách thanh toán"}
+                      {order.status === "PAID" && "Đã thanh toán — Chờ quán nhận"}
+                      {order.status === "PENDING" && "Chờ quán xác nhận"}
                       {(order.status === "ACCEPTED" || order.status === "PREPARING") && "Đang chuẩn bị"}
                       {order.status === "READY" && "Món đã sẵn sàng"}
-                      {order.status === "HANDED_OVER" && "✓ Đã bàn giao (Chờ khách chốt)"}
-                      {order.status === "COMPLETED" && "✓ Hoàn tất thành công"}
-                      {order.status === "REJECTED" && "✕ Đã từ chối"}
-                      {order.status === "CANCELLED" && "✕ Khách đã hủy"}
-                      {order.status === "EXPIRED" && "✕ Quá hạn (No-Show)"}
+                      {order.status === "HANDED_OVER" && "Đã bàn giao (Chờ khách chốt)"}
+                      {order.status === "COMPLETED" && "Hoàn tất thành công"}
+                      {order.status === "DISPUTED" && "Đang tranh chấp / Sự cố"}
+                      {order.status === "REJECTED" && "Đã từ chối"}
+                      {order.status === "CANCELLED" && "Khách đã hủy"}
+                      {order.status === "EXPIRED" && "Hết hạn giữ chỗ (No-Show)"}
                     </span>
                   </div>
                 </div>
@@ -389,25 +506,39 @@ export default function PartnerOrdersPage() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {order.status === "PENDING" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(order.status === "PENDING" || order.status === "PAID") && (
                       <>
                         <button
                           type="button"
+                          disabled={isUpdatingStatus}
                           onClick={() => updateStatus(order.id, "REJECTED")}
-                          className="px-4 py-2 rounded-xl text-xs font-bold text-rose-700 hover:bg-rose-50 border border-rose-200 transition"
+                          className="px-4 py-2 rounded-xl text-xs font-bold text-rose-700 hover:bg-rose-50 border border-rose-200 transition disabled:opacity-50"
                         >
                           Từ chối
                         </button>
                         <button
                           type="button"
+                          disabled={isUpdatingStatus}
                           onClick={() => updateStatus(order.id, "ACCEPTED")}
-                          className="px-4 py-2 rounded-xl text-xs font-bold bg-[#00615f] hover:bg-[#089184] text-white shadow-sm transition"
+                          className="px-4 py-2 rounded-xl text-xs font-bold bg-[#00615f] hover:bg-[#089184] text-white shadow-sm transition disabled:opacity-50"
                         >
-                          ✓ Chấp nhận chuẩn bị
+                          Chấp nhận chuẩn bị
                         </button>
                       </>
                     )}
+
+                    {(order.status === "PENDING" || order.status === "PAID" || order.status === "ACCEPTED" || order.status === "PREPARING") &&
+                      order.quantity > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAdjustModal(order)}
+                          className="px-3 py-2 rounded-xl text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition flex items-center gap-1"
+                        >
+                          <SlidersHorizontal className="size-3.5" />
+                          <span>Thiếu hàng / Đổi SL</span>
+                        </button>
+                      )}
 
                     {(order.status === "ACCEPTED" || order.status === "PREPARING" || order.status === "READY") && (
                       <button
@@ -442,6 +573,100 @@ export default function PartnerOrdersPage() {
           })
         )}
       </div>
+
+      {/* Pagination */}
+      {meta.totalPages > 1 && (
+        <div className="flex items-center justify-between bg-white px-5 py-3 rounded-2xl border border-stone-200 text-xs text-stone-600">
+          <span>
+            Trang <strong>{meta.page}</strong> / {meta.totalPages} ({meta.total} đơn)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="p-1.5 rounded-xl border border-stone-200 disabled:opacity-40 hover:bg-stone-50"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <button
+              type="button"
+              disabled={page >= meta.totalPages}
+              onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
+              className="p-1.5 rounded-xl border border-stone-200 disabled:opacity-40 hover:bg-stone-50"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Đề Xuất Điều Chỉnh Số Lượng Khi Thiếu Hàng */}
+      {adjustTargetOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          onClick={() => setAdjustTargetOrder(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-stone-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+              <h3 className="font-extrabold text-sm text-stone-900">
+                Đề xuất điều chỉnh số lượng (#{adjustTargetOrder.orderNumber})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAdjustTargetOrder(null)}
+                className="p-1.5 rounded-full hover:bg-stone-100 text-stone-500"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmitAdjustment} className="space-y-3">
+              <p className="text-xs text-stone-600">
+                Số lượng khách đặt: <strong>{adjustTargetOrder.quantity}</strong> phần. Đề xuất số phần thực tế quán có thể giao; khách sẽ xác nhận hoặc hủy/hoàn theo chính sách.
+              </p>
+              <div>
+                <label className="text-xs font-bold text-stone-700 block mb-1">Số phần mới:</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={adjustTargetOrder.quantity - 1}
+                  value={adjustNewQty}
+                  onChange={(e) => setAdjustNewQty(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-stone-700 block mb-1">Lý do thiếu hàng:</label>
+                <input
+                  type="text"
+                  value={adjustReason}
+                  onChange={(e) => setAdjustReason(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAdjustTargetOrder(null)}
+                  className="px-4 py-2 rounded-xl bg-stone-100 text-xs font-bold text-stone-700"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={isProposingAdjustment}
+                  className="px-4 py-2 rounded-xl bg-[#00615f] text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {isProposingAdjustment ? "Đang gửi..." : "Gửi đề xuất cho khách"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal Bàn Giao Món (Xác Thực OTP Khách Cung Cấp) */}
       {handoverModalOpen && handoverTargetOrder && (

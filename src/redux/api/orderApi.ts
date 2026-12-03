@@ -193,11 +193,48 @@ export const orderApi = baseApi.injectEndpoints({
       ],
     }),
 
+    // 9a. Đối tác: Thống kê tổng quan toàn kỳ (không giới hạn 20 đơn)
+    getPartnerDashboardStats: builder.query<
+      {
+        period: string;
+        asOf: string;
+        current: {
+          pendingOrdersCount: number;
+          preparingOrdersCount: number;
+          readyOrdersCount: number;
+          deliveringOrdersCount: number;
+          closingSoonListingsCount: number;
+        };
+        periodStats: {
+          completedOrdersCount: number;
+          totalSavedPortions: number;
+          gmv: number;
+          platformFee: number;
+          netRevenue: number;
+          co2AvoidedKg: number;
+        };
+      },
+      { period?: "today" | "7d" | "30d" | "all" } | void
+    >({
+      query: (params) => ({
+        url: "/api/v1/partner/orders/stats",
+        method: "GET",
+        params: { period: params?.period || "today" },
+      }),
+      transformResponse: (res: any) => res.data,
+      providesTags: ["PartnerOrder", "PartnerListing"],
+    }),
+
     // 9. Đối tác: Lấy danh sách đơn hàng đến quán
-    getPartnerOrders: builder.query<OrderDTO[], { status?: OrderStatus | "ALL"; page?: number; limit?: number } | void>({
+    getPartnerOrders: builder.query<
+      OrderDTO[],
+      { status?: OrderStatus | "ALL"; search?: string; fulfillmentType?: string; page?: number; limit?: number } | void
+    >({
       query: (params) => {
         const queryParams: Record<string, any> = {};
         if (params?.status && params.status !== "ALL") queryParams.status = params.status;
+        if (params?.search && params.search.trim()) queryParams.search = params.search.trim();
+        if (params?.fulfillmentType && params.fulfillmentType !== "ALL") queryParams.fulfillmentType = params.fulfillmentType;
         if (params?.page) queryParams.page = params.page;
         if (params?.limit) queryParams.limit = params.limit;
         return {
@@ -208,6 +245,48 @@ export const orderApi = baseApi.injectEndpoints({
       },
       transformResponse: (response: ListOrdersResponse) => response.data || [],
       providesTags: ["PartnerOrder"],
+    }),
+
+    // 9b. Đối tác: Lấy danh sách đơn hàng có phân trang & meta
+    getPartnerOrdersPaged: builder.query<
+      {
+        orders: OrderDTO[];
+        meta: { total: number; page: number; limit: number; totalPages: number };
+      },
+      { status?: OrderStatus | "ALL"; search?: string; fulfillmentType?: string; page?: number; limit?: number } | void
+    >({
+      query: (params) => {
+        const queryParams: Record<string, any> = {};
+        if (params?.status && params.status !== "ALL") queryParams.status = params.status;
+        if (params?.search && params.search.trim()) queryParams.search = params.search.trim();
+        if (params?.fulfillmentType && params.fulfillmentType !== "ALL") queryParams.fulfillmentType = params.fulfillmentType;
+        if (params?.page) queryParams.page = params.page;
+        if (params?.limit) queryParams.limit = params.limit;
+        return {
+          url: "/api/v1/partner/orders",
+          method: "GET",
+          params: queryParams,
+        };
+      },
+      transformResponse: (response: ListOrdersResponse) => ({
+        orders: response.data || [],
+        meta: response.meta || { total: 0, page: 1, limit: 20, totalPages: 1 },
+      }),
+      providesTags: ["PartnerOrder"],
+    }),
+
+    // 9c. Đối tác: Đề xuất điều chỉnh số lượng khi thiếu hàng
+    proposeOrderAdjustment: builder.mutation<
+      OrderDTO,
+      { id: string; newQuantity: number; reason?: string }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/v1/partner/orders/${id}/adjustment-propose`,
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) => res.data,
+      invalidatesTags: (_res, _err, { id }) => ["PartnerOrder", "Order", { type: "Order", id }],
     }),
 
     // 10. Đối tác: Cập nhật trạng thái đơn (ACCEPTED, REJECTED, COMPLETED)
@@ -300,8 +379,40 @@ export const orderApi = baseApi.injectEndpoints({
       providesTags: ["PartnerOrder"],
     }),
 
+    // 16b. Đối tác: Tra cứu danh sách yêu cầu rút tiền có lọc/phân trang
+    getPartnerPayouts: builder.query<
+      {
+        payouts: any[];
+        meta: { total: number; page: number; limit: number; totalPages: number };
+      },
+      { search?: string; status?: string; fromDate?: string; toDate?: string; page?: number; limit?: number } | void
+    >({
+      query: (params) => {
+        const queryParams: Record<string, any> = {};
+        if (params?.search && params.search.trim()) queryParams.search = params.search.trim();
+        if (params?.status && params.status !== "ALL") queryParams.status = params.status;
+        if (params?.fromDate) queryParams.fromDate = params.fromDate;
+        if (params?.toDate) queryParams.toDate = params.toDate;
+        if (params?.page) queryParams.page = params.page;
+        if (params?.limit) queryParams.limit = params.limit;
+        return {
+          url: "/api/v1/partner/finance/payouts",
+          method: "GET",
+          params: queryParams,
+        };
+      },
+      transformResponse: (res: any) => ({
+        payouts: res.data || [],
+        meta: res.meta || { total: 0, page: 1, limit: 15, totalPages: 1 },
+      }),
+      providesTags: ["PartnerOrder"],
+    }),
+
     // 17. Đối tác: Gửi yêu cầu rút tiền về tài khoản ngân hàng (Payout)
-    requestPayout: builder.mutation<any, { amount: number; bankName: string; bankAccountNo: string; bankAccountName: string }>({
+    requestPayout: builder.mutation<
+      any,
+      { amount: number; bankName: string; bankAccountNo: string; bankAccountName: string; idempotencyKey?: string }
+    >({
       query: (body) => ({
         url: "/api/v1/partner/finance/payout",
         method: "POST",
@@ -415,6 +526,9 @@ export const {
   useGetOrderByIdQuery,
   useCancelOrderMutation,
   useGetPartnerOrdersQuery,
+  useGetPartnerOrdersPagedQuery,
+  useGetPartnerDashboardStatsQuery,
+  useProposeOrderAdjustmentMutation,
   useUpdatePartnerOrderStatusMutation,
   useConfirmHandoverMutation,
   useCustomerConfirmReceiptMutation,
@@ -422,6 +536,7 @@ export const {
   useSendOrderChatMessageMutation,
   useRecordOrderCallMutation,
   useGetPartnerFinanceSummaryQuery,
+  useGetPartnerPayoutsQuery,
   useRequestPayoutMutation,
   useGetOrderReviewQuery,
   useCreateOrderReviewMutation,
