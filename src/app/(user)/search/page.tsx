@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, Suspense } from "react";
+import React, { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import {
   Search,
   Loader2,
@@ -17,6 +17,7 @@ import {
   MapPin,
   Clock,
   ShieldCheck,
+  ChevronLeft,
   ChevronRight,
   Phone,
 } from "lucide-react";
@@ -98,6 +99,8 @@ interface StoreGroup {
 
 function DiscoverContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const resultsRef = useRef<HTMLDivElement>(null);
   const initialQuery = searchParams.get("q") || "";
   const { user } = useAuth();
   const { location: deliveryLoc } = useDeliveryLocation();
@@ -115,6 +118,14 @@ function DiscoverContent() {
   const [strictVegetarian, setStrictVegetarian] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<ViewMode>("LISTING");
   const [selectedStoreKey, setSelectedStoreKey] = useState<string | null>(null);
+  const [page, setPage] = useState<number>(1);
+  const PAGE_SIZE = 16;
+
+  const scrollToResults = () => {
+    setTimeout(() => {
+      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -139,6 +150,11 @@ function DiscoverContent() {
 
   const effectiveRadiusKm = debouncedSearch && !manualRadius ? 20 : radiusKm;
 
+  // Reset back to page 1 whenever filters or search change
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, selectedCategory, activeTab, effectiveRadiusKm, quantity, maxTotalPrice, strictVegetarian]);
+
   const { data: feedData, isLoading, isFetching } = useGetDiscoveryFeedQuery({
     search: debouncedSearch || undefined,
     category: selectedCategory !== "ALL" ? selectedCategory : undefined,
@@ -151,8 +167,28 @@ function DiscoverContent() {
     sortBy: activeTab as DiscoverySortBy,
     surface: "SEARCH",
     sessionKey,
-    limit: 24,
+    page,
+    limit: PAGE_SIZE,
   });
+
+  const totalItems = feedData?.meta?.total ?? (feedData?.items?.length || 0);
+  const totalPages = Math.max(1, feedData?.meta?.totalPages ?? Math.ceil(totalItems / PAGE_SIZE));
+
+  const pageNumbers = useMemo(() => {
+    const pages: (number | "...")[] = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (page > 3) pages.push("...");
+      const start = Math.max(2, page - 1);
+      const end = Math.min(totalPages - 1, page + 1);
+      for (let i = start; i <= end; i++) pages.push(i);
+      if (page < totalPages - 2) pages.push("...");
+      pages.push(totalPages);
+    }
+    return pages;
+  }, [page, totalPages]);
 
   const listings = feedData?.items || [];
   const relaxations = feedData?.relaxationSuggestions || [];
@@ -234,11 +270,17 @@ function DiscoverContent() {
               value={searchTerm}
               onChange={setSearchTerm}
               onSubmitQuery={(q) => {
-                setSearchTerm(q);
-                setDebouncedSearch(q.trim());
+                const clean = q.trim();
+                setSearchTerm(clean);
+                setDebouncedSearch(clean);
+                setPage(1);
+                router.replace(clean ? `/search?q=${encodeURIComponent(clean)}` : "/search", { scroll: false });
+                scrollToResults();
               }}
               onSelectCategory={(cat) => {
                 setSelectedCategory(cat);
+                setPage(1);
+                scrollToResults();
               }}
               placeholder="Tìm món ngon, bánh mì, thịt cá, xúc xích, đồ hộp..."
               className="flex-1 max-w-xl"
@@ -456,7 +498,7 @@ function DiscoverContent() {
         </div>
 
         {/* Results Grid / Store Mode */}
-        <div className="space-y-4">
+        <div ref={resultsRef} className="space-y-4 scroll-mt-24">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
@@ -474,6 +516,8 @@ function DiscoverContent() {
                   onClick={() => {
                     setSearchTerm("");
                     setDebouncedSearch("");
+                    setPage(1);
+                    router.replace("/search", { scroll: false });
                   }}
                   className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-0.5 rounded-full border border-rose-200 transition cursor-pointer"
                 >
@@ -711,16 +755,86 @@ function DiscoverContent() {
                 type="button"
                 onClick={() => {
                   setSearchTerm("");
+                  setDebouncedSearch("");
                   setSelectedCategory("ALL");
                   setRadiusKm(20);
+                  setManualRadius(false);
                   setQuantity(1);
                   setMaxTotalPrice(undefined);
                   setStrictVegetarian(false);
+                  setPage(1);
+                  router.replace("/search", { scroll: false });
                 }}
                 className="px-5 py-2.5 rounded-full bg-[#00615f] text-white text-xs font-bold hover:bg-[#089184] transition cursor-pointer"
               >
                 Đặt lại bộ lọc mặc định
               </button>
+            </div>
+          )}
+
+          {/* Pagination Bar */}
+          {listings.length > 0 && totalPages > 1 && (
+            <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white px-5 py-3.5 rounded-3xl border border-stone-200/90 shadow-sm">
+              <p className="text-xs font-semibold text-stone-500">
+                Trang <span className="font-black text-stone-800">{page}</span> / {totalPages} • Hiển thị{" "}
+                <span className="font-bold text-stone-700">
+                  {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, totalItems)}
+                </span>{" "}
+                trong tổng số <span className="font-black text-[#00615f]">{totalItems}</span> món
+              </p>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={page <= 1 || isFetching}
+                  onClick={() => {
+                    setPage((p) => Math.max(1, p - 1));
+                    scrollToResults();
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border border-stone-200 bg-[#f9f3f0] text-stone-700 hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                >
+                  <ChevronLeft className="size-3.5" />
+                  <span>Trước</span>
+                </button>
+
+                {pageNumbers.map((num, idx) =>
+                  num === "..." ? (
+                    <span key={`dots-${idx}`} className="px-2 text-xs font-bold text-stone-400">
+                      ...
+                    </span>
+                  ) : (
+                    <button
+                      key={num}
+                      type="button"
+                      disabled={isFetching}
+                      onClick={() => {
+                        setPage(num);
+                        scrollToResults();
+                      }}
+                      className={`min-w-8 h-8 px-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                        page === num
+                          ? "bg-[#00615f] text-white shadow-sm"
+                          : "bg-stone-50 text-stone-700 border border-stone-200 hover:bg-emerald-50 hover:text-[#00615f]"
+                      }`}
+                    >
+                      {num}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  disabled={page >= totalPages || isFetching}
+                  onClick={() => {
+                    setPage((p) => Math.min(totalPages, p + 1));
+                    scrollToResults();
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border border-stone-200 bg-[#f9f3f0] text-stone-700 hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                >
+                  <span>Sau</span>
+                  <ChevronRight className="size-3.5" />
+                </button>
+              </div>
             </div>
           )}
         </div>
