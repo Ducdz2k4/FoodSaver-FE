@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
 import { Search, Menu, X, ShieldAlert, Store, Clock, ShieldCheck, User, LogOut, Compass, ChefHat, Users } from "lucide-react";
 import { UserMenuDropdown } from "@/components/common/UserMenuDropdown";
+import { SmartSearchBar } from "@/components/common/SmartSearchBar";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { useAppSelector } from "@/redux/hooks";
@@ -21,14 +22,23 @@ export function TgtgHeader() {
   const router = useRouter();
   const pathname = usePathname();
 
-  const handleHeaderSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      router.push(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
+  const handleHeaderSearchSubmit = (q: string) => {
+    if (q.trim()) {
+      router.push(`/search?q=${encodeURIComponent(q.trim())}`);
     } else {
       router.push("/search");
     }
   };
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get("q") || "";
+      if (pathname === "/search") {
+        setSearchQuery(q);
+      }
+    }
+  }, [pathname]);
 
   useEffect(() => {
     setMounted(true);
@@ -118,29 +128,15 @@ export function TgtgHeader() {
         {/* Center: Search & Navigation */}
         <div className="hidden lg:flex items-center justify-center flex-1">
           <nav className="liquid-glass flex items-center gap-2 p-1.5 rounded-full border border-stone-200/60 bg-white/70 shadow-sm">
-            {/* Integrated Search Capsule */}
-            <form onSubmit={handleHeaderSearch} className="relative w-44 xl:w-56">
-              <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#f9f3f0]/80 hover:bg-white focus-within:bg-white focus-within:ring-2 focus-within:ring-[#00615f]/20 border border-stone-200/50 transition-all duration-200">
-                <Search className="size-3.5 text-[#00615f] shrink-0" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm món ngon gần bạn..."
-                  className="w-full bg-transparent text-xs font-medium text-[#252d2d] placeholder:text-stone-500 focus:outline-none"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery("")}
-                    className="text-stone-400 hover:text-stone-600 text-xs"
-                    aria-label="Clear search"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-            </form>
+            {/* Integrated Smart Search Capsule with Autocomplete */}
+            <SmartSearchBar
+              variant="header"
+              value={searchQuery}
+              onChange={setSearchQuery}
+              onSubmitQuery={handleHeaderSearchSubmit}
+              placeholder="Tìm món ngon, bánh, thịt cá..."
+              className="w-48 xl:w-64"
+            />
 
             {/* Nav Links */}
             <div className="flex items-center gap-1">

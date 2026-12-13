@@ -70,6 +70,44 @@ export interface DiscoveryFeedData {
   };
 }
 
+export interface SearchSuggestionKeyword {
+  text: string;
+  label: string;
+  matchCount: number;
+  type: "POPULAR" | "SUGGESTION" | "NEAR_MATCH";
+}
+
+export interface SearchSuggestionCategory {
+  id: FoodCategory;
+  label: string;
+  matchCount: number;
+}
+
+export interface SearchSuggestionListing {
+  id: string;
+  title: string;
+  category: FoodCategory;
+  originalPrice: number;
+  discountPrice: number;
+  quantity: number;
+  unit: string;
+  imageUrl: string;
+  partnerName: string;
+  branchName?: string | null;
+  distanceKm?: number;
+  matchScore?: number;
+  matchType?: string;
+}
+
+export interface SearchSuggestionsData {
+  query: string;
+  didYouMean: string | null;
+  totalMatches?: number;
+  keywords: SearchSuggestionKeyword[];
+  categories: SearchSuggestionCategory[];
+  listings: SearchSuggestionListing[];
+}
+
 export interface UserPreferenceDTO {
   userId?: string;
   preferredCategories: FoodCategory[];
@@ -101,6 +139,28 @@ export const discoveryApi = baseApi.injectEndpoints({
       },
       transformResponse: (res: { data: DiscoveryFeedData }) => res.data,
       providesTags: ["Discovery", "Listing"],
+    }),
+
+    getDiscoverySuggestions: builder.query<
+      SearchSuggestionsData,
+      { q?: string; lat?: number; lng?: number; limit?: number } | void
+    >({
+      query: (params) => {
+        const queryParams: Record<string, any> = {};
+        if (params) {
+          if (params.q !== undefined && params.q !== "") queryParams.q = params.q;
+          if (params.lat !== undefined) queryParams.lat = params.lat;
+          if (params.lng !== undefined) queryParams.lng = params.lng;
+          if (params.limit !== undefined) queryParams.limit = params.limit;
+        }
+        return {
+          url: "/api/v1/discovery/suggestions",
+          method: "GET",
+          params: queryParams,
+        };
+      },
+      transformResponse: (res: { data: SearchSuggestionsData }) => res.data,
+      providesTags: ["Listing"],
     }),
 
     recordDiscoveryEvents: builder.mutation<
@@ -160,6 +220,7 @@ export const discoveryApi = baseApi.injectEndpoints({
 
 export const {
   useGetDiscoveryFeedQuery,
+  useGetDiscoverySuggestionsQuery,
   useRecordDiscoveryEventsMutation,
   useGetUserPreferencesQuery,
   useUpdateUserPreferencesMutation,

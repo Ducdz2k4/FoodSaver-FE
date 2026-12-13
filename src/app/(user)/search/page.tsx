@@ -27,6 +27,7 @@ import { IMAGES } from "@/constants/images";
 import { useGetDiscoveryFeedQuery, DiscoverySortBy } from "@/redux/api/discoveryApi";
 import { useAuth } from "@/context/AuthContext";
 import { ListingCard } from "@/components/common/ListingCard";
+import { SmartSearchBar } from "@/components/common/SmartSearchBar";
 import { SimpleUserSelect } from "@/components/user-component/common/UserSelect";
 import { getDiscoverySessionKey } from "@/lib/discoveryTracking";
 import { toast } from "sonner";
@@ -108,6 +109,7 @@ function DiscoverContent() {
   const [selectedCategory, setSelectedCategory] = useState<FoodCategory | "ALL">("ALL");
   const [activeTab, setActiveTab] = useState<QuickTab>("FOR_YOU");
   const [radiusKm, setRadiusKm] = useState<number>(5);
+  const [manualRadius, setManualRadius] = useState<boolean>(false);
   const [quantity, setQuantity] = useState<number>(1);
   const [maxTotalPrice, setMaxTotalPrice] = useState<number | undefined>(undefined);
   const [strictVegetarian, setStrictVegetarian] = useState<boolean>(false);
@@ -135,12 +137,14 @@ function DiscoverContent() {
     }
   }, [initialQuery]);
 
+  const effectiveRadiusKm = debouncedSearch && !manualRadius ? 20 : radiusKm;
+
   const { data: feedData, isLoading, isFetching } = useGetDiscoveryFeedQuery({
     search: debouncedSearch || undefined,
     category: selectedCategory !== "ALL" ? selectedCategory : undefined,
     lat: deliveryLoc.lat,
     lng: deliveryLoc.lng,
-    radiusKm,
+    radiusKm: effectiveRadiusKm,
     quantity,
     maxTotalPrice,
     strictVegetarian: strictVegetarian ? true : undefined,
@@ -225,25 +229,20 @@ function DiscoverContent() {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <DeliveryHeaderPill />
 
-            <div className="relative flex-1 max-w-xl">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-stone-400" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Tìm món ngon, bánh mì, quán ăn trên FoodSaver..."
-                className="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-[#f9f3f0] border border-stone-200 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#00615f]/25"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 p-0.5"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </div>
+            <SmartSearchBar
+              variant="page"
+              value={searchTerm}
+              onChange={setSearchTerm}
+              onSubmitQuery={(q) => {
+                setSearchTerm(q);
+                setDebouncedSearch(q.trim());
+              }}
+              onSelectCategory={(cat) => {
+                setSelectedCategory(cat);
+              }}
+              placeholder="Tìm món ngon, bánh mì, thịt cá, xúc xích, đồ hộp..."
+              className="flex-1 max-w-xl"
+            />
           </div>
 
           {/* Constraints Bar: Quantity, Total Budget, Vegetarian */}
@@ -304,6 +303,9 @@ function DiscoverContent() {
           </div>
         </div>
 
+        {/* Promotional Banners & Category Collections (hidden while actively searching so results appear immediately) */}
+        {!debouncedSearch && (
+        <>
         {/* Promotional Banners */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -400,6 +402,8 @@ function DiscoverContent() {
             })}
           </div>
         </div>
+        </>
+        )}
 
         {/* Sort Tabs & Radius Pills */}
         <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-stone-200/90 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -435,9 +439,12 @@ function DiscoverContent() {
               <button
                 key={km}
                 type="button"
-                onClick={() => setRadiusKm(km)}
+                onClick={() => {
+                  setRadiusKm(km);
+                  setManualRadius(true);
+                }}
                 className={`px-2.5 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  radiusKm === km
+                  effectiveRadiusKm === km
                     ? "bg-emerald-100 text-emerald-800 border border-emerald-300 font-black"
                     : "bg-stone-100 text-stone-600 hover:bg-stone-200"
                 }`}
@@ -453,12 +460,27 @@ function DiscoverContent() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
-                {viewMode === "STORE"
+                {debouncedSearch
+                  ? `Kết quả cho "${debouncedSearch}"`
+                  : viewMode === "STORE"
                   ? "Quán đối tác quanh đây"
                   : activeTab === "FOR_YOU"
                   ? "Đề xuất dành cho bạn"
                   : "Món ăn phù hợp quanh đây"}
               </h2>
+              {debouncedSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm("");
+                    setDebouncedSearch("");
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-0.5 rounded-full border border-rose-200 transition cursor-pointer"
+                >
+                  <X className="size-3" />
+                  <span>Xóa tìm kiếm</span>
+                </button>
+              )}
               <span className="text-xs font-bold text-stone-500 bg-white px-2.5 py-0.5 rounded-full border border-stone-200">
                 {viewMode === "STORE"
                   ? `${storeGroups.length} quán • ${listings.length} món`
